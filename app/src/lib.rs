@@ -6,6 +6,7 @@ pub mod accounts;
 pub mod controller;
 pub mod platform;
 pub mod taskbar;
+pub mod tray;
 pub mod view;
 
 use std::sync::Arc;
@@ -57,6 +58,14 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
     let _log_guard = init_logging(&paths);
     tracing::info!("запуск GYDM {}; данные: {}", env!("CARGO_PKG_VERSION"), paths.dir.display());
     let autostarted = std::env::args().any(|a| a == "--autostart");
+    // вторую копию не запускаем: просим первую показать окно
+    let show_requested = match tray::single_instance(&paths.dir) {
+        tray::Instance::First(flag) => flag,
+        tray::Instance::Other => {
+            tracing::info!("GYDM уже запущен — показываю его окно");
+            return Ok(());
+        }
+    };
     if let Ok(exe) = std::env::current_exe() {
         // после обновления переносимой версии остался старый .exe
         gydm_core::update::cleanup(&exe);
@@ -111,12 +120,27 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
 
     wire(&ui, &ctl);
 
-    // события движка — каждые 100 мс
+    let mut tray = tray::Tray::new();
+    ctl.borrow_mut().tray_available = tray.is_some();
+    // запустили вместе с Windows: сразу в трей, а без трея — свёрнутым
+    let start_hidden = autostarted && tray.is_some() && ctl.borrow().settings.close_to_tray;
+
+    // события движка, трея и повторного запуска — каждые 100 мс
     let timer = slint::Timer::default();
     {
         let ctl = ctl.clone();
         timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
-            ctl.borrow_mut().pump(&mut events);
+            let mut c = ctl.borrow_mut();
+            c.pump(&mut events);
+            if show_requested.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                c.show_window();
+            }
+            if let Some(t) = tray.as_mut() {
+                for a in t.poll() {
+                    c.tray_action(a);
+                }
+                t.update(c.tray_state());
+            }
         });
     }
 
@@ -131,8 +155,7 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
         });
     }
 
-    // запустили вместе с Windows — сразу свернуть
-    if autostarted {
+    if autostarted && !start_hidden {
         let w = ui.as_weak();
         slint::Timer::single_shot(Duration::from_millis(50), move || {
             if let Some(ui) = w.upgrade() {
@@ -162,7 +185,11 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
         });
     }
 
-    ui.run()?;
+    // окно может прятаться в трей, поэтому цикл событий идёт до явного выхода
+    if !start_hidden {
+        ui.show()?;
+    }
+    slint::run_event_loop_until_quit()?;
 
     tracing::info!("закрываю: останавливаю скачивание, недокачанное продолжится при следующем запуске");
     engine.send(Command::Shutdown);
@@ -262,6 +289,9 @@ fn wire(ui: &MainWindow, ctl: &controller::Shared) {
 
     let w = std::rc::Rc::downgrade(ctl);
     ui.window().on_close_requested(move || {
+        if w.upgrade().is_some_and(|c| c.borrow_mut().hide_to_tray()) {
+            return slint::CloseRequestResponse::HideWindow;
+        }
         let close = w.upgrade().map(|c| c.borrow_mut().close_requested()).unwrap_or(true);
         if close {
             let _ = slint::quit_event_loop();

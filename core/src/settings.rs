@@ -59,6 +59,10 @@ pub struct Settings {
     pub update_skip: String,
     /// Запускать вместе с Windows.
     pub autostart: bool,
+    /// Крестик прячет окно в трей, загрузки идут дальше (выход — из меню значка).
+    pub close_to_tray: bool,
+    /// Подсказку «GYDM работает в трее» уже показали.
+    pub tray_hint_shown: bool,
     /// Ширина боковой панели в точках; узкая (компактная, одни значки) — меньше 150.
     pub sidebar_width: u32,
 }
@@ -88,6 +92,8 @@ impl Default for Settings {
             update_auto: false,
             update_skip: String::new(),
             autostart: false,
+            close_to_tray: true,
+            tray_hint_shown: false,
             sidebar_width: SIDEBAR_MAX,
         }
     }

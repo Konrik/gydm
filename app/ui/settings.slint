@@ -23,6 +23,7 @@ export struct SettingsData {
     google-client-secret: string,
     dropbox-app-key: string,
     autostart: bool,
+    close-to-tray: bool,
     update-check: bool,
     update-auto: bool,
 }
@@ -138,7 +139,7 @@ export component SettingsWindow inherits Window {
                             }
                             Field {
                                 label: "Файлов одновременно";
-                                hint: "Как в скриптах — 1. Больше помогает, если сервис режет скорость.";
+                                hint: "1 — как в скриптах. 2–3 быстрее на папках с мелкими файлами.";
                                 SpinBox {
                                     minimum: 1;
                                     maximum: 4;
@@ -233,6 +234,20 @@ export component SettingsWindow inherits Window {
                                 text: "Запускать вместе с Windows";
                                 checked: root.data.autostart;
                                 toggled => { root.data.autostart = self.checked; }
+                            }
+                            VerticalLayout {
+                                spacing: 2px;
+                                CheckBox {
+                                    text: "Сворачивать в трей при закрытии окна";
+                                    checked: root.data.close-to-tray;
+                                    toggled => { root.data.close-to-tray = self.checked; }
+                                }
+                                Text {
+                                    text: "Крестик прячет окно, загрузки идут дальше. Открыть окно или выйти — через значок GYDM в трее.";
+                                    font-size: Ui.font-s;
+                                    color: Ui.muted;
+                                    wrap: word-wrap;
+                                }
                             }
                             Field {
                                 label: "Тема";

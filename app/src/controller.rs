@@ -119,6 +119,8 @@ pub struct Controller {
     settings_window: Option<SettingsWindow>,
     taskbar: Option<crate::taskbar::Taskbar>,
     pub close_now: bool,
+    /// Значок в трее есть — крестик может прятать окно туда.
+    pub tray_available: bool,
     dirty: Dirty,
 
     /// Что отмечено в движке (для загрузок, где галочки ещё не подтвердили).
@@ -189,6 +191,7 @@ impl Controller {
             settings_window: None,
             taskbar: None,
             close_now: false,
+            tray_available: false,
             dirty: Dirty { sidebar: true, job: true, ..Default::default() },
             confirmed: HashMap::new(),
             drafts: HashSet::new(),
@@ -1485,6 +1488,87 @@ impl Controller {
         }
     }
 
+    /// Крестик: спрятать окно в трей, если так настроено. true — спрятали.
+    pub fn hide_to_tray(&mut self) -> bool {
+        if self.close_now || !self.tray_available || !self.settings.close_to_tray {
+            return false;
+        }
+        tracing::info!("окно спрятано в трей");
+        if !self.settings.tray_hint_shown {
+            self.settings.tray_hint_shown = true;
+            if let Err(e) = self.settings.save(&self.paths.settings) {
+                tracing::warn!("настройки не сохранились: {e}");
+            }
+            crate::platform::notify(
+                "GYDM работает в трее",
+                "Загрузки продолжаются. Открыть окно или выйти — через значок GYDM в трее.",
+                None,
+            );
+        }
+        true
+    }
+
+    /// Показать окно (из трея или при повторном запуске программы).
+    pub fn show_window(&mut self) {
+        let ui = self.ui();
+        let _ = ui.show();
+        ui.window().set_minimized(false);
+    }
+
+    /// Выход из меню трея: без вопросов, недокачанное продолжится при следующем запуске.
+    pub fn quit(&mut self) {
+        tracing::info!("выход из трея");
+        self.close_now = true;
+        self.close_update_window();
+        if let Some(w) = &self.settings_window {
+            let _ = w.hide();
+        }
+        let _ = self.ui().hide();
+        let _ = slint::quit_event_loop();
+    }
+
+    pub fn tray_action(&mut self, a: crate::tray::TrayAction) {
+        use crate::tray::TrayAction;
+        match a {
+            TrayAction::Show => self.show_window(),
+            TrayAction::Quit => self.quit(),
+            TrayAction::PauseAll => {
+                let ids: Vec<JobId> = self
+                    .jobs
+                    .values()
+                    .filter(|j| matches!(j.state, JobState::Running | JobState::Queued))
+                    .map(|j| j.id)
+                    .collect();
+                for job in ids {
+                    self.send(Command::Pause { job });
+                }
+            }
+            TrayAction::ResumeAll => {
+                let ids: Vec<JobId> =
+                    self.jobs.values().filter(|j| j.state == JobState::Paused).map(|j| j.id).collect();
+                for job in ids {
+                    self.send(Command::Resume { job });
+                }
+            }
+        }
+    }
+
+    /// Подпись значка и пункт «Пауза всех» / «Продолжить все».
+    pub fn tray_state(&self) -> crate::tray::TrayState {
+        let active = self.jobs.values().any(|j| matches!(j.state, JobState::Running | JobState::Queued));
+        let paused = self.jobs.values().any(|j| j.state == JobState::Paused);
+        let running: Vec<&JobSummary> = self.jobs.values().filter(|j| j.state == JobState::Running).collect();
+        let tooltip = if running.is_empty() {
+            "GYDM — загрузчик".to_string()
+        } else {
+            let (d, t) = running.iter().fold((0u64, 0u64), |a, j| (a.0 + j.done, a.1 + j.total));
+            let p = if t == 0 { 0.0 } else { d as f64 * 100.0 / t as f64 };
+            let sp = if self.speed > 0.0 { format!(" · {}", fmt::speed(self.speed)) } else { String::new() };
+            format!("GYDM — {:.0}%{sp}", p.floor())
+        };
+        crate::tray::TrayState { tooltip, resume: !active && paused, pause_enabled: active || paused }
+    }
+
     /// Закрытие окна: если идёт работа — спросить, как в скриптах.
     pub fn close_requested(&mut self) -> bool {
         if self.close_now {
@@ -1585,6 +1669,7 @@ impl Controller {
         s.threads_per_file = d.threads_per_file.clamp(1, 16) as u32;
         let autostart_changed = s.autostart != d.autostart;
         s.autostart = d.autostart;
+        s.close_to_tray = d.close_to_tray;
         s.update_check = d.update_check;
         s.update_auto = d.update_auto && d.update_check;
         let mb: f64 = d.speed_limit_mb.trim().replace(',', ".").parse().unwrap_or(0.0);
@@ -1958,6 +2043,7 @@ pub fn settings_data(s: &Settings) -> SettingsData {
         google_client_secret: s.google_client_secret.clone().into(),
         dropbox_app_key: s.dropbox_app_key.clone().into(),
         autostart: s.autostart,
+        close_to_tray: s.close_to_tray,
         update_check: s.update_check,
         update_auto: s.update_auto,
     }
