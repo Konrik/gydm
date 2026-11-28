@@ -71,10 +71,11 @@ Filename: "{app}\gydm.exe"; Description: "Запустить GYDM"; Flags: nowai
 Filename: "{app}\gydm.exe"; Flags: nowait; Check: IsUpdate
 
 [Code]
+// Очередь и настройки в %APPDATA%\Загрузчик при удалении не трогаем:
+// после переустановки недокачанное продолжится.
+
+// Запущено обновлением из программы (/UPDATE=1): после установки снова открыть GYDM.
 function IsUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:update|0}') = '1';
 end;
-
-; Очередь и настройки в %APPDATA%\Загрузчик при удалении не трогаем:
-; после переустановки недокачанное продолжится.

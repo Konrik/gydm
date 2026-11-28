@@ -1,3 +1,5 @@
 * text=auto eol=lf
 # .bat работают только с CRLF — храним как есть
 *.bat -text
+# эталонные скрипты — документация, а не код проекта (не считать в языках репозитория)
+reference/** linguist-documentation
