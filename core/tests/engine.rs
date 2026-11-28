@@ -447,3 +447,43 @@ async fn bad_link_and_low_space() {
     assert!(free < need);
     e.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reading_job_is_read_again_after_restart() {
+    let s = setup(|srv| vec![file("a.bin", srv, data(1000, 30))]).await;
+    let db = s.dir.path().join("state.db");
+    {
+        // загрузка «застряла» на чтении ссылки: закрыли окно в этот момент
+        let store = Store::open(&db).unwrap();
+        let meta = gydm_core::engine::JobMeta {
+            id: 0,
+            link: gydm_core::LinkRef {
+                provider: gydm_core::ProviderId::Yandex,
+                url: LINK.into(),
+                key: "/folder".into(),
+                base: String::new(),
+                kind: gydm_core::LinkKind::Unknown,
+            },
+            name: "folder".into(),
+            dest: s.dir.path().to_path_buf(),
+            make_sub: true,
+            conflict: ConflictMode::Resume,
+            state: JobState::Reading,
+            position: 0,
+            created: chrono::Local::now(),
+            finished: None,
+            error: None,
+            retry_at: None,
+        };
+        store.insert_job(&meta).unwrap();
+    }
+    let mut e = TestEngine::start(s.provider.clone(), Some(Store::open(&db).unwrap()), settings(s.dir.path()));
+    let state = e
+        .wait_for(10, |ev| match ev {
+            Event::Job(j) if j.state == JobState::Picking => Some(j.state),
+            _ => None,
+        })
+        .await;
+    assert_eq!(state, JobState::Picking);
+    e.shutdown().await;
+}

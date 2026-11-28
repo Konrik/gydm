@@ -609,9 +609,12 @@ impl Engine {
                 job.meta.link.kind = if tree.single_file { LinkKind::File } else { LinkKind::Folder };
                 let tot = jt.totals();
                 job.tree = Some(jt);
-                job.meta.state = refresh
-                    .map(|s| if s == JobState::Running { JobState::Queued } else { s })
-                    .unwrap_or(JobState::Picking);
+                job.meta.state = match refresh {
+                    Some(JobState::Running) => JobState::Queued,
+                    // список перечитан после перезапуска посреди чтения или ошибки — к выбору файлов
+                    Some(JobState::Reading | JobState::Error) | None => JobState::Picking,
+                    Some(s) => s,
+                };
                 job.meta.error = None;
                 job.status = Some(if refresh.is_some() {
                     "Список обновлён.".to_string()
