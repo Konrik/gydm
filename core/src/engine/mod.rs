@@ -68,7 +68,14 @@ pub struct EngineBuilder {
 
 impl EngineBuilder {
     pub fn new(providers: Vec<Arc<dyn Provider>>) -> Self {
-        EngineBuilder { providers, store: None, settings: Settings::default(), timing: Timing::default(), auth: None, http: None }
+        EngineBuilder {
+            providers,
+            store: None,
+            settings: Settings::default(),
+            timing: Timing::default(),
+            auth: None,
+            http: None,
+        }
     }
 
     pub fn store(mut self, s: Store) -> Self {
@@ -602,7 +609,9 @@ impl Engine {
                 job.meta.link.kind = if tree.single_file { LinkKind::File } else { LinkKind::Folder };
                 let tot = jt.totals();
                 job.tree = Some(jt);
-                job.meta.state = refresh.map(|s| if s == JobState::Running { JobState::Queued } else { s }).unwrap_or(JobState::Picking);
+                job.meta.state = refresh
+                    .map(|s| if s == JobState::Running { JobState::Queued } else { s })
+                    .unwrap_or(JobState::Picking);
                 job.meta.error = None;
                 job.status = Some(if refresh.is_some() {
                     "Список обновлён.".to_string()
@@ -805,7 +814,8 @@ impl Engine {
                 for _ in 0..5 {
                     let a = std::fs::remove_file(crate::names::long_path(&p));
                     let b = std::fs::remove_file(crate::names::long_path(&part_path(&p)));
-                    let busy = |r: &std::io::Result<()>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
+                    let busy =
+                        |r: &std::io::Result<()>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
                     if !busy(&a) && !busy(&b) {
                         break;
                     }
@@ -857,7 +867,9 @@ impl Engine {
         if changed.is_empty() {
             return;
         }
-        if matches!(job.meta.state, JobState::Done | JobState::Error) && job.tree.as_ref().unwrap().next_queued().is_some() {
+        if matches!(job.meta.state, JobState::Done | JobState::Error)
+            && job.tree.as_ref().unwrap().next_queued().is_some()
+        {
             job.meta.state = JobState::Queued;
             job.meta.finished = None;
             job.meta.error = None;
@@ -974,9 +986,14 @@ impl Engine {
                     unpack = Some(path.clone());
                 }
                 match o {
-                    Outcome::Downloaded => log = Some((LogLevel::Info, format!("Готово: {rel}  ({})", fmt::size(n.done)))),
+                    Outcome::Downloaded => {
+                        log = Some((LogLevel::Info, format!("Готово: {rel}  ({})", fmt::size(n.done))))
+                    }
                     Outcome::Skipped => {
-                        log = Some((LogLevel::Info, format!("Пропущен (уже есть, правило «{}»): {rel}", conflict.title())))
+                        log = Some((
+                            LogLevel::Info,
+                            format!("Пропущен (уже есть, правило «{}»): {rel}", conflict.title()),
+                        ))
                     }
                     Outcome::AlreadyThere => {}
                 }
@@ -1022,7 +1039,10 @@ impl Engine {
                         let _ = std::fs::remove_file(crate::names::long_path(&zip));
                         (LogLevel::Info, format!("Распаковано: {} — {}", dir.display(), fmt::files(n)))
                     }
-                    Err(e) => (LogLevel::Error, format!("Не распаковался архив {}: {e}. Архив оставлен как есть.", zip.display())),
+                    Err(e) => (
+                        LogLevel::Error,
+                        format!("Не распаковался архив {}: {e}. Архив оставлен как есть.", zip.display()),
+                    ),
                 };
                 let _ = tx.send(Internal::Log { job: id, level, text });
             });

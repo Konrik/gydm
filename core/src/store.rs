@@ -236,9 +236,9 @@ impl Store {
                 })?,
                 name: r.get(2)?,
                 dest: PathBuf::from(r.get::<_, String>(3)?),
-                conflict: ConflictMode::from_str(&r.get::<_, String>(4)?),
+                conflict: ConflictMode::from_code(&r.get::<_, String>(4)?),
                 make_sub: r.get(5)?,
-                state: JobState::from_str(&r.get::<_, String>(6)?),
+                state: JobState::from_code(&r.get::<_, String>(6)?),
                 position: r.get(7)?,
                 created: parse_time(r.get::<_, String>(8)?).unwrap_or_else(Local::now),
                 finished: r.get::<_, Option<String>>(9)?.and_then(parse_time),
@@ -291,7 +291,7 @@ impl Store {
                 md5: r.get(9)?,
                 sha256: r.get(10)?,
                 selected: r.get(11)?,
-                status: FileStatus::from_str(&r.get::<_, String>(12)?),
+                status: FileStatus::from_code(&r.get::<_, String>(12)?),
                 done: r.get::<_, i64>(13)? as u64,
                 error: r.get(14)?,
                 attempts: r.get(15)?,
@@ -319,7 +319,7 @@ impl Store {
             Ok(LogEntry {
                 job: Some(job),
                 time: parse_time(r.get::<_, String>(0)?).unwrap_or_else(Local::now),
-                level: LogLevel::from_str(&r.get::<_, String>(1)?),
+                level: LogLevel::from_code(&r.get::<_, String>(1)?),
                 text: r.get(2)?,
             })
         })?;
@@ -381,8 +381,10 @@ mod tests {
         s.update_nodes(m.id, [&tree.nodes[1]]).unwrap();
         m.state = JobState::Running;
         s.update_job(&m).unwrap();
-        s.add_log(&LogEntry { job: Some(m.id), time: Local::now(), level: LogLevel::Info, text: "Готово".into() })
-            .unwrap();
+        s.add_log(&LogEntry {
+            job: Some(m.id), time: Local::now(), level: LogLevel::Info, text: "Готово".into()
+        })
+        .unwrap();
 
         let loaded = s.load_jobs().unwrap();
         assert_eq!(loaded.len(), 1);

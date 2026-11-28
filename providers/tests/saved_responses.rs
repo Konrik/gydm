@@ -23,7 +23,9 @@ async fn yandex_tree_pages_and_download() {
     let srv = MockServer::start().await;
     let api = format!("{}/v1/disk/public/resources", srv.uri());
     let key = "https://disk.yandex.ru/d/KEY";
-    let items: Vec<_> = (0..200).map(|i| json!({"type": "file", "name": format!("{i}.jpg"), "path": format!("/{i}.jpg"), "size": i})).collect();
+    let items: Vec<_> = (0..200)
+        .map(|i| json!({"type": "file", "name": format!("{i}.jpg"), "path": format!("/{i}.jpg"), "size": i}))
+        .collect();
     Mock::given(method("GET"))
         .and(path("/v1/disk/public/resources"))
         .and(query_param("public_key", key))
@@ -85,7 +87,9 @@ async fn yandex_single_file_and_missing_link() {
     let api = format!("{}/v1/disk/public/resources", srv.uri());
     Mock::given(path("/v1/disk/public/resources"))
         .and(query_param("public_key", "https://disk.yandex.ru/i/FILE"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"type": "file", "name": "Фильм.mp4", "size": 99})))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"type": "file", "name": "Фильм.mp4", "size": 99})),
+        )
         .mount(&srv)
         .await;
     Mock::given(path("/v1/disk/public/resources"))
@@ -156,7 +160,10 @@ async fn mailru_falls_back_to_v2_and_uses_dispatcher() {
         .mount(&srv)
         .await;
     Mock::given(path("/api/v2/dispatcher"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"body": {"weblink_get": [{"url": "https://cloclo1.cldmail.ru/public/"}]}})))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"body": {"weblink_get": [{"url": "https://cloclo1.cldmail.ru/public/"}]}})),
+        )
         .mount(&srv)
         .await;
 
@@ -182,10 +189,16 @@ async fn mailru_falls_back_to_v2_and_uses_dispatcher() {
 async fn mailru_v4_pages_by_500() {
     let srv = MockServer::start().await;
     let api = format!("{}/api", srv.uri());
-    let page1: Vec<_> =
-        (0..500).map(|i| json!({"name": format!("{i:04}.jpg"), "type": "file", "weblink": format!("a/b/{i:04}.jpg"), "size": 1})).collect();
-    let page2: Vec<_> =
-        (500..620).map(|i| json!({"name": format!("{i:04}.jpg"), "type": "file", "weblink": format!("a/b/{i:04}.jpg"), "size": 1})).collect();
+    let page1: Vec<_> = (0..500)
+        .map(
+            |i| json!({"name": format!("{i:04}.jpg"), "type": "file", "weblink": format!("a/b/{i:04}.jpg"), "size": 1}),
+        )
+        .collect();
+    let page2: Vec<_> = (500..620)
+        .map(
+            |i| json!({"name": format!("{i:04}.jpg"), "type": "file", "weblink": format!("a/b/{i:04}.jpg"), "size": 1}),
+        )
+        .collect();
     Mock::given(path("/api/v4/public/list"))
         .and(query_param("offset", "0"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({

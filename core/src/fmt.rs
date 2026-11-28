@@ -115,7 +115,7 @@ mod tests {
     fn sizes_like_scripts() {
         assert_eq!(size(2 * 1024), "2 КБ");
         assert_eq!(size(341 * 1024 * 1024 + 300 * 1024), "341,3 МБ");
-        assert_eq!(size((3.14 * GB) as u64), "3,14 ГБ");
+        assert_eq!(size((3.15 * GB) as u64), "3,15 ГБ");
         assert_eq!(size(0), "0 КБ");
         assert_eq!(size((1500.0 * GB) as u64), "1\u{a0}500,00 ГБ");
     }

@@ -469,7 +469,19 @@ mod tests {
         let names: Vec<_> = t.nodes.iter().map(|n| n.name.as_str()).collect();
         assert_eq!(
             names,
-            ["2 серия", "x.mov", "10 серия", "a.mov", "b.mov", "Бонус", "3 часть", "y.mov", "4 часть", "z.mov", "notes.txt"]
+            [
+                "2 серия",
+                "x.mov",
+                "10 серия",
+                "a.mov",
+                "b.mov",
+                "Бонус",
+                "3 часть",
+                "y.mov",
+                "4 часть",
+                "z.mov",
+                "notes.txt"
+            ]
         );
         assert_eq!(t.nodes[2].size, Some(15));
         assert_eq!(t.nodes[5].size, Some(7));

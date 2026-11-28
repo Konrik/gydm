@@ -1,0 +1,308 @@
+import "fonts/Inter-Regular.otf";
+import "fonts/Inter-Medium.otf";
+import "fonts/Inter-SemiBold.otf";
+import "fonts/Inter-Bold.otf";
+
+import { Palette } from "std-widgets.slint";
+import { Ui, Badge } from "theme.slint";
+import { Btn, Card } from "widgets.slint";
+import { JobItem, DoneItem, Row, Stat, LogLine, Account, Service } from "types.slint";
+import { Sidebar } from "sidebar.slint";
+import { JobView } from "job.slint";
+import { NewJobView, EmptyView } from "newjob.slint";
+import { SettingsWindow, SettingsData } from "settings.slint";
+
+export { Ui, SettingsWindow, SettingsData }
+
+export component MainWindow inherits Window {
+    in property <string> window-title: "Загрузчик";
+    in property <string> font: "Inter";
+    in-out property <bool> dark: false;
+
+    // боковая панель
+    in property <[JobItem]> jobs;
+    in property <[DoneItem]> done;
+    in property <[Account]> accounts;
+    in property <int> current-job: -1;
+    in property <string> speed-text;
+    in property <[Service]> services;
+
+    // 0 — пусто, 1 — загрузка, 2 — новая загрузка
+    in property <int> view: 0;
+
+    // загрузка
+    in property <Badge> job-badge;
+    in property <string> job-service;
+    in property <string> job-title;
+    in property <string> job-url;
+    in property <string> job-dir;
+    in property <string> job-state;
+    in property <string> job-error;
+    in property <string> job-note;
+    in property <string> job-status;
+    in property <[Stat]> job-stats;
+    in property <float> job-pct;
+    in property <[Row]> rows;
+    in property <[Row]> active-rows;
+    in property <[Row]> error-rows;
+    in property <[LogLine]> log;
+    in property <int> files-count;
+    in property <[string]> extensions;
+    in-out property <int> tab: 0;
+    in-out property <string> search;
+    in-out property <string> mask;
+
+    // новая загрузка
+    in property <int> new-step: 0;
+    in-out property <string> new-link;
+    in property <string> new-detected;
+    in property <string> new-reading;
+    in property <string> new-error;
+    in property <string> new-summary;
+    in-out property <string> new-dest;
+    in-out property <bool> new-make-sub: true;
+    in property <bool> new-single-file;
+    in-out property <int> new-conflict: 0;
+    in property <bool> new-can-start;
+
+    // окно-вопрос
+    in property <bool> ask-visible: false;
+    in property <string> ask-title;
+    in property <string> ask-text;
+    in property <string> ask-yes: "Да";
+    in property <string> ask-no: "Нет";
+    in property <bool> ask-danger: false;
+    // всплывающая подсказка внизу
+    in property <string> toast;
+
+    callback new-download();
+    callback paste-anywhere();
+    callback select-job(int);
+    callback job-menu(int, string);
+    callback move-job(int, int);
+    callback select-done(int);
+    callback clear-done();
+    callback account(string, bool);
+    callback open-settings();
+
+    callback pause-resume();
+    callback open-folder();
+    callback copy-link();
+    callback more(string);
+    callback toggle(int, bool);
+    callback expand(int);
+    callback retry(int);
+    callback retry-all();
+    callback open-file(int);
+    callback tool(string);
+    callback ext(string);
+    callback apply-mask(string);
+    callback search-changed(string);
+    callback copy-log();
+    callback tab-changed(int);
+
+    callback new-link-edited(string);
+    callback new-open();
+    callback new-paste();
+    callback new-cancel();
+    callback new-browse();
+    callback new-start(bool);
+
+    callback ask-answer(bool);
+    callback close-requested() -> bool;
+
+    title: root.window-title;
+    preferred-width: 1280px;
+    preferred-height: 860px;
+    min-width: 960px;
+    min-height: 620px;
+    background: Ui.bg;
+    default-font-family: root.font;
+    default-font-size: 14px;
+    icon: @image-url("icon.png");
+
+    changed dark => {
+        Ui.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed tab => { root.tab-changed(root.tab); }
+    init => {
+        Ui.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.control && (e.text == "v" || e.text == "V" || e.text == "м" || e.text == "М")) {
+                root.paste-anywhere();
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == "n" || e.text == "т")) {
+                root.new-download();
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            Sidebar {
+                jobs: root.jobs;
+                done: root.done;
+                accounts: root.accounts;
+                current-job: root.current-job;
+                speed-text: root.speed-text;
+                new-download => { root.new-download(); }
+                select-job(id) => { root.select-job(id); }
+                job-menu(id, a) => { root.job-menu(id, a); }
+                move-job(id, to) => { root.move-job(id, to); }
+                select-done(id) => { root.select-done(id); }
+                clear-done => { root.clear-done(); }
+                account(id, on) => { root.account(id, on); }
+                open-settings => { root.open-settings(); }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                if root.view == 0: EmptyView {
+                    services: root.services;
+                    new-download => { root.new-download(); }
+                }
+                if root.view == 1: JobView {
+                    badge: root.job-badge;
+                    service: root.job-service;
+                    title: root.job-title;
+                    url: root.job-url;
+                    dir: root.job-dir;
+                    state: root.job-state;
+                    error: root.job-error;
+                    note: root.job-note;
+                    status: root.job-status;
+                    stats: root.job-stats;
+                    pct: root.job-pct;
+                    rows: root.rows;
+                    active-rows: root.active-rows;
+                    error-rows: root.error-rows;
+                    log: root.log;
+                    files-count: root.files-count;
+                    extensions: root.extensions;
+                    tab <=> root.tab;
+                    search <=> root.search;
+                    mask <=> root.mask;
+                    pause-resume => { root.pause-resume(); }
+                    open-folder => { root.open-folder(); }
+                    copy-link => { root.copy-link(); }
+                    more(a) => { root.more(a); }
+                    toggle(i, s) => { root.toggle(i, s); }
+                    expand(i) => { root.expand(i); }
+                    retry(n) => { root.retry(n); }
+                    retry-all => { root.retry-all(); }
+                    open-file(n) => { root.open-file(n); }
+                    tool(t) => { root.tool(t); }
+                    ext(e) => { root.ext(e); }
+                    apply-mask(m) => { root.apply-mask(m); }
+                    search-changed(s) => { root.search-changed(s); }
+                    copy-log => { root.copy-log(); }
+                }
+                if root.view == 2: NewJobView {
+                    step: root.new-step;
+                    link <=> root.new-link;
+                    services: root.services;
+                    detected: root.new-detected;
+                    reading-text: root.new-reading;
+                    error: root.new-error;
+                    title: root.job-title;
+                    badge: root.job-badge;
+                    service: root.job-service;
+                    note: root.job-note;
+                    rows: root.rows;
+                    extensions: root.extensions;
+                    summary: root.new-summary;
+                    dest <=> root.new-dest;
+                    make-sub <=> root.new-make-sub;
+                    sub-name: root.job-title;
+                    single-file: root.new-single-file;
+                    conflict <=> root.new-conflict;
+                    search <=> root.search;
+                    mask <=> root.mask;
+                    can-start: root.new-can-start;
+                    link-edited(t) => { root.new-link-edited(t); }
+                    open-link => { root.new-open(); }
+                    paste => { root.new-paste(); }
+                    cancel => { root.new-cancel(); }
+                    browse => { root.new-browse(); }
+                    start(now) => { root.new-start(now); }
+                    toggle(i, s) => { root.toggle(i, s); }
+                    expand(i) => { root.expand(i); }
+                    tool(t) => { root.tool(t); }
+                    ext(e) => { root.ext(e); }
+                    apply-mask(m) => { root.apply-mask(m); }
+                    search-changed(s) => { root.search-changed(s); }
+                }
+            }
+        }
+    }
+
+    // всплывающая подсказка
+    if root.toast != "": Rectangle {
+        x: (parent.width - self.width) / 2 + 136px;
+        y: parent.height - self.height - 24px;
+        width: min(tt.preferred-width + 32px, parent.width - 340px);
+        height: tt.preferred-height + 18px;
+        border-radius: 10px;
+        background: Ui.dark ? #F4F4F5 : #18181B;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #0003;
+        tt := Text {
+            text: root.toast;
+            color: Ui.dark ? #18181B : #FFFFFF;
+            font-size: Ui.font-m;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            width: parent.width - 32px;
+        }
+    }
+
+    // вопрос пользователю
+    if root.ask-visible: Rectangle {
+        background: Ui.overlay;
+        TouchArea { }
+        Card {
+            width: min(480px, parent.width - 48px);
+            height: al.preferred-height;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #0004;
+            al := VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+                Text {
+                    text: root.ask-title;
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: Ui.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.ask-text;
+                    font-size: Ui.font-b;
+                    color: Ui.text2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    padding-top: 6px;
+                    spacing: 8px;
+                    alignment: end;
+                    if root.ask-no != "": Btn {
+                        text: root.ask-no;
+                        clicked => { root.ask-answer(false); }
+                    }
+                    Btn {
+                        text: root.ask-yes;
+                        primary: !root.ask-danger;
+                        danger: root.ask-danger;
+                        clicked => { root.ask-answer(true); }
+                    }
+                }
+            }
+        }
+    }
+}

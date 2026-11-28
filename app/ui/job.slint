@@ -1,0 +1,408 @@
+import { Ui, Badge } from "theme.slint";
+import { Icon, Icons, ProviderBadge, Btn, IconBtn, Bar, Card, Note, LinkText } from "widgets.slint";
+import { Row, Stat, LogLine } from "types.slint";
+import { FileList, TreeTools } from "files.slint";
+import { ListView } from "std-widgets.slint";
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <string> count;
+    in property <bool> active;
+    callback clicked();
+    height: 44px;
+    width: hl.preferred-width;
+    hl := HorizontalLayout {
+        spacing: 5px;
+        Text {
+            text: root.text;
+            font-size: 13.5px;
+            font-weight: active ? 600 : 400;
+            color: active ? Ui.text : Ui.text2;
+            vertical-alignment: center;
+        }
+        if count != "": Text {
+            text: root.count;
+            font-size: 13.5px;
+            color: Ui.muted;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: active ? Ui.accent : transparent;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component JobView inherits VerticalLayout {
+    in property <Badge> badge;
+    in property <string> service;
+    in property <string> title;
+    in property <string> url;
+    in property <string> dir;
+    in property <string> state;
+    in property <string> error;
+    in property <string> note;
+    in property <string> status;
+    in property <[Stat]> stats;
+    in property <float> pct;
+    in property <[Row]> rows;
+    in property <[Row]> active-rows;
+    in property <[Row]> error-rows;
+    in property <[LogLine]> log;
+    in property <int> files-count;
+    in property <[string]> extensions;
+    in-out property <int> tab: 0;
+    in-out property <string> search;
+    in-out property <string> mask;
+
+    callback pause-resume();
+    callback open-folder();
+    callback copy-link();
+    callback more(string);
+    callback toggle(int, bool);
+    callback expand(int);
+    callback retry(int);
+    callback retry-all();
+    callback open-file(int);
+    callback tool(string);
+    callback ext(string);
+    callback apply-mask(string);
+    callback search-changed(string);
+    callback copy-log();
+
+    padding: 24px;
+    padding-left: 28px;
+    padding-right: 28px;
+    spacing: 18px;
+
+    // шапка
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 6px;
+                ProviderBadge {
+                    badge: root.badge;
+                    size: 18px;
+                }
+                Text {
+                    text: root.service;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    color: root.badge.bg == #FFCC00 ? Ui.text2 : root.badge.bg.darker(0.15);
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.title;
+                font-size: 24px;
+                font-weight: 600;
+                color: Ui.text;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.url;
+                    font-size: Ui.font-m;
+                    color: Ui.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                IconBtn {
+                    icon: Icons.copy;
+                    bordered: false;
+                    width: 26px;
+                    height: 26px;
+                    icon-size: 14px;
+                    tip: "Скопировать ссылку";
+                    icon-color: Ui.faint;
+                    clicked => { root.copy-link(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            horizontal-stretch: 0;
+            alignment: start;
+            if root.state != "done": Btn {
+                y: 0;
+                text: root.state == "paused" ? "Продолжить" : root.state == "error" ? "Повторить" : "Пауза";
+                icon: root.state == "paused" ? Icons.play : root.state == "error" ? Icons.retry : Icons.pause;
+                enabled: root.state != "reading";
+                clicked => { root.pause-resume(); }
+            }
+            Btn {
+                y: 0;
+                text: "Папка";
+                icon: Icons.folder;
+                clicked => { root.open-folder(); }
+            }
+            more-btn := IconBtn {
+                y: 0;
+                icon: "M5 10.3a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4M12 10.3a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4M19 10.3a1.7 1.7 0 110 3.4 1.7 1.7 0 010-3.4";
+                tip: "Ещё";
+                clicked => { more-menu.show(); }
+            }
+        }
+    }
+
+    more-menu := PopupWindow {
+        x: root.width - 268px;
+        y: 64px;
+        width: 240px;
+        Rectangle {
+            background: Ui.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Ui.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #0002;
+            VerticalLayout {
+                padding: 6px;
+                for item in [
+                    { id: "retry", t: "Повторить ошибки" },
+                    { id: "now", t: "Начать сейчас" },
+                    { id: "refresh", t: "Обновить список с сервера" },
+                    { id: "copy", t: "Скопировать ссылку" },
+                    { id: "delete", t: "Удалить загрузку" },
+                    { id: "delete-files", t: "Удалить вместе с файлами" },
+                ]: Rectangle {
+                    height: 34px;
+                    border-radius: 6px;
+                    background: ita.has-hover ? Ui.hover : transparent;
+                    ita := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.more(item.id);
+                        }
+                    }
+                    Text {
+                        x: 10px;
+                        text: item.t;
+                        font-size: Ui.font-m;
+                        color: item.id == "delete-files" ? Ui.bad : Ui.text;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.error != "": Note {
+        text: root.error;
+        vertical-stretch: 0;
+    }
+    if root.note != "": Note {
+        text: root.note;
+        vertical-stretch: 0;
+    }
+
+    // цифры
+    Card {
+        vertical-stretch: 0;
+        VerticalLayout {
+            padding: 16px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 12px;
+                for s in root.stats: VerticalLayout {
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: s.k;
+                        font-size: Ui.font-s;
+                        color: Ui.muted;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        height: 26px;
+                        Text {
+                            text: s.v;
+                            font-size: 18px;
+                            font-weight: 600;
+                            color: Ui.text;
+                            vertical-alignment: bottom;
+                        }
+                        Text {
+                            text: s.u;
+                            font-size: Ui.font-m;
+                            color: Ui.muted;
+                            vertical-alignment: bottom;
+                        }
+                    }
+                }
+            }
+            Bar {
+                height: 8px;
+                pct: root.pct;
+                bar-color: root.state == "paused" ? Ui.paused-bar : root.state == "error" ? Ui.bad : root.state == "done" ? Ui.good : Ui.accent;
+            }
+            if root.status != "": Text {
+                text: root.status;
+                font-size: Ui.font-s;
+                color: Ui.muted;
+                overflow: elide;
+            }
+        }
+    }
+
+    // вкладки
+    Card {
+        vertical-stretch: 1;
+        clip: true;
+        VerticalLayout {
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 18px;
+                height: 44px;
+                Tab {
+                    text: "Файлы";
+                    count: root.files-count;
+                    active: root.tab == 0;
+                    clicked => { root.tab = 0; }
+                }
+                Tab {
+                    text: "Качаются";
+                    count: root.active-rows.length;
+                    active: root.tab == 1;
+                    clicked => { root.tab = 1; }
+                }
+                Tab {
+                    text: "Ошибки";
+                    count: root.error-rows.length;
+                    active: root.tab == 2;
+                    clicked => { root.tab = 2; }
+                }
+                Tab {
+                    text: "Журнал";
+                    active: root.tab == 3;
+                    clicked => { root.tab = 3; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Icon {
+                        commands: Icons.folder;
+                        weight: 1.6;
+                        color: Ui.faint;
+                        width: 15px;
+                        height: 15px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: root.dir;
+                        font-size: Ui.font-m;
+                        color: Ui.text2;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        max-width: 360px;
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Ui.tab-border;
+            }
+            if root.tab == 0: VerticalLayout {
+                HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    TreeTools {
+                        extensions: root.extensions;
+                        search <=> root.search;
+                        mask <=> root.mask;
+                        tool(t) => { root.tool(t); }
+                        ext(e) => { root.ext(e); }
+                        apply-mask(m) => { root.apply-mask(m); }
+                        search-changed(s) => { root.search-changed(s); }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Ui.row-border;
+                }
+                FileList {
+                    rows: root.rows;
+                    toggle(i, s) => { root.toggle(i, s); }
+                    expand(i) => { root.expand(i); }
+                    retry(n) => { root.retry(n); }
+                    open(n) => { root.open-file(n); }
+                }
+            }
+            if root.tab == 1: FileList {
+                rows: root.active-rows;
+                show-check: false;
+                flat: true;
+            }
+            if root.tab == 2: VerticalLayout {
+                if root.error-rows.length > 0: HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 16px;
+                    Btn {
+                        text: "Повторить все";
+                        icon: Icons.retry;
+                        compact: true;
+                        clicked => { root.retry-all(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                FileList {
+                    rows: root.error-rows;
+                    show-check: false;
+                    flat: true;
+                    retry(n) => { root.retry(n); }
+                }
+            }
+            if root.tab == 3: VerticalLayout {
+                HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 16px;
+                    Btn {
+                        text: "Скопировать журнал";
+                        icon: Icons.copy;
+                        compact: true;
+                        clicked => { root.copy-log(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                ListView {
+                    for l in root.log: HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 3px;
+                        padding-bottom: 3px;
+                        spacing: 12px;
+                        Text {
+                            text: l.time;
+                            font-size: Ui.font-s;
+                            color: Ui.muted;
+                            font-family: "Consolas";
+                            width: 62px;
+                        }
+                        Text {
+                            text: l.text;
+                            font-size: Ui.font-m;
+                            color: l.level == 2 ? Ui.bad : l.level == 1 ? Ui.warn-text : Ui.text2;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

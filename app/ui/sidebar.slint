@@ -1,0 +1,426 @@
+import { Ui, Badge } from "theme.slint";
+import { Icon, Icons, ProviderBadge, Bar, LinkText, IconBtn } from "widgets.slint";
+import { JobItem, DoneItem, Account } from "types.slint";
+import { ScrollView } from "std-widgets.slint";
+
+component QueueItem inherits Rectangle {
+    in property <JobItem> job;
+    in property <bool> current;
+    in property <bool> dragging;
+    callback select();
+    callback menu(string);
+    callback drag-start();
+    callback drag-move(length);
+    callback drag-end(length);
+
+    property <color> scolor: job.state == "error" ? Ui.bad : job.state == "running" ? Ui.text2 : Ui.muted;
+    property <color> bar: job.state == "error" ? Ui.bad : job.state == "paused" ? Ui.paused-bar : Ui.accent;
+    height: 62px;
+    border-radius: 10px;
+    background: current ? Ui.selected : ta.has-hover ? Ui.hover : transparent;
+    border-width: current ? 1px : 0px;
+    border-color: Ui.border;
+    opacity: dragging ? 0.6 : 1;
+    drop-shadow-blur: dragging ? 8px : 0px;
+    drop-shadow-color: #0003;
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: job.state == "paused" || job.state == "error" ? "Продолжить" : "Пауза";
+                enabled: job.state != "reading" && job.state != "picking";
+                activated => { root.menu("pause"); }
+            }
+            MenuItem {
+                title: "Начать сейчас";
+                activated => { root.menu("now"); }
+            }
+            MenuItem {
+                title: "Повторить ошибки";
+                enabled: job.state == "error";
+                activated => { root.menu("retry"); }
+            }
+            MenuItem {
+                title: "Открыть папку";
+                activated => { root.menu("folder"); }
+            }
+            MenuItem {
+                title: "Скопировать ссылку";
+                activated => { root.menu("copy"); }
+            }
+            MenuItem {
+                title: "Удалить";
+                activated => { root.menu("delete"); }
+            }
+            MenuItem {
+                title: "Удалить вместе с файлами";
+                activated => { root.menu("delete-files"); }
+            }
+        }
+
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            property <length> start-y;
+            property <bool> dragged: false;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left) {
+                    if (e.kind == PointerEventKind.down) {
+                        self.start-y = self.mouse-y;
+                        self.dragged = false;
+                    } else if (e.kind == PointerEventKind.up) {
+                        if (self.dragged) {
+                            root.drag-end(self.mouse-y - self.start-y);
+                        } else {
+                            root.select();
+                        }
+                        self.dragged = false;
+                    }
+                }
+            }
+            moved => {
+                if (self.pressed && abs(self.mouse-y - self.start-y) > 6px) {
+                    if (!self.dragged) {
+                        root.drag-start();
+                    }
+                    self.dragged = true;
+                    root.drag-move(self.mouse-y - self.start-y);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        ProviderBadge {
+            badge: job.badge;
+            y: 10px;
+        }
+        VerticalLayout {
+            spacing: 5px;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: job.title;
+                    font-weight: 500;
+                    font-size: 13.5px;
+                    color: Ui.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: job.right;
+                    font-size: Ui.font-s;
+                    color: scolor;
+                    horizontal-stretch: 0;
+                }
+            }
+            Bar {
+                height: 3px;
+                pct: job.pct;
+                bar-color: bar;
+            }
+            Text {
+                text: job.status;
+                font-size: Ui.font-s;
+                color: scolor;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <[JobItem]> jobs;
+    in property <[DoneItem]> done;
+    in property <[Account]> accounts;
+    in property <int> current-job: -1;
+    in property <string> speed-text;
+    callback new-download();
+    callback select-job(int);
+    callback job-menu(int, string);
+    callback move-job(int, int);
+    callback select-done(int);
+    callback clear-done();
+    callback account(string, bool);
+    callback open-settings();
+
+    property <int> drag-index: -1;
+    property <length> drag-offset;
+    property <length> item-h: 66px;
+
+    background: Ui.sidebar;
+    width: 272px;
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Ui.border;
+    }
+
+    VerticalLayout {
+        padding: 18px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 18px;
+
+        // логотип
+        HorizontalLayout {
+            padding-left: 6px;
+            spacing: 10px;
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                background: Ui.accent;
+                Icon {
+                    commands: Icons.download;
+                    color: #fff;
+                    width: 18px;
+                    height: 18px;
+                }
+            }
+            Text {
+                text: "Загрузчик";
+                font-weight: 600;
+                font-size: Ui.font-l;
+                color: Ui.text;
+                vertical-alignment: center;
+            }
+        }
+
+        // «Новая загрузка»
+        Rectangle {
+            height: 42px;
+            border-radius: 10px;
+            background: nta.pressed ? Ui.accent.darker(0.2) : nta.has-hover ? Ui.accent.darker(0.1) : Ui.accent;
+            nta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.new-download(); }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Icon {
+                    commands: Icons.plus;
+                    color: #fff;
+                    weight: 2.2;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: "Новая загрузка";
+                    color: #fff;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 18px;
+                    width: kt.preferred-width + 10px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: #ffffff80;
+                    kt := Text {
+                        text: "Ctrl+V";
+                        color: #ffffffd9;
+                        font-size: Ui.font-xs;
+                        font-weight: 500;
+                    }
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 18px;
+                alignment: start;
+                if jobs.length > 0: VerticalLayout {
+                    spacing: 4px;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        Text {
+                            text: "Очередь · " + jobs.length;
+                            font-size: Ui.font-s;
+                            font-weight: 500;
+                            color: Ui.muted;
+                        }
+                    }
+                    Text { height: 2px; }
+                    for j[i] in jobs: QueueItem {
+                        job: j;
+                        current: j.id == root.current-job;
+                        dragging: i == root.drag-index;
+                        select => { root.select-job(j.id); }
+                        menu(a) => { root.job-menu(j.id, a); }
+                        drag-start => {
+                            root.drag-index = i;
+                        }
+                        drag-move(dy) => {
+                            root.drag-offset = dy;
+                        }
+                        drag-end(dy) => {
+                            root.drag-index = -1;
+                            root.move-job(j.id, max(0, min(jobs.length - 1, i + round(dy / root.item-h))));
+                        }
+                    }
+                }
+
+                if done.length > 0: VerticalLayout {
+                    spacing: 4px;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: "Готово";
+                            font-size: Ui.font-s;
+                            font-weight: 500;
+                            color: Ui.muted;
+                            horizontal-stretch: 1;
+                        }
+                        LinkText {
+                            text: "Очистить";
+                            color: Ui.faint;
+                            clicked => { root.clear-done(); }
+                        }
+                    }
+                    Text { height: 2px; }
+                    for d in done: Rectangle {
+                        height: 48px;
+                        border-radius: 10px;
+                        background: d.id == root.current-job ? Ui.selected : dta.has-hover ? Ui.hover : transparent;
+                        border-width: d.id == root.current-job ? 1px : 0px;
+                        border-color: Ui.border;
+                        dta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-done(d.id); }
+                        }
+                        ContextMenuArea {
+                            Menu {
+                                MenuItem {
+                                    title: "Открыть папку";
+                                    activated => { root.job-menu(d.id, "folder"); }
+                                }
+                                MenuItem {
+                                    title: "Скопировать ссылку";
+                                    activated => { root.job-menu(d.id, "copy"); }
+                                }
+                                MenuItem {
+                                    title: "Убрать из списка";
+                                    activated => { root.job-menu(d.id, "delete"); }
+                                }
+                                MenuItem {
+                                    title: "Удалить вместе с файлами";
+                                    activated => { root.job-menu(d.id, "delete-files"); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 10px;
+                            ProviderBadge {
+                                badge: d.badge;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Text {
+                                    text: d.title;
+                                    font-size: 13.5px;
+                                    color: Ui.text;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: d.meta;
+                                    font-size: Ui.font-s;
+                                    color: Ui.muted;
+                                }
+                            }
+                            Icon {
+                                commands: Icons.check;
+                                color: Ui.good;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // аккаунты, скорость, настройки
+        VerticalLayout {
+            spacing: 10px;
+            vertical-stretch: 0;
+            Rectangle {
+                height: 1px;
+                background: Ui.border;
+            }
+            HorizontalLayout {
+                padding-left: 8px;
+                Text {
+                    text: "Аккаунты";
+                    font-size: Ui.font-s;
+                    font-weight: 500;
+                    color: Ui.muted;
+                }
+            }
+            for a in accounts: HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 10px;
+                ProviderBadge {
+                    badge: a.badge;
+                    size: 20px;
+                }
+                Text {
+                    text: a.name;
+                    font-size: Ui.font-m;
+                    color: Ui.text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if a.busy: Text {
+                    text: "вход…";
+                    font-size: Ui.font-s;
+                    color: Ui.muted;
+                    vertical-alignment: center;
+                }
+                if !a.busy && a.connected: LinkText {
+                    text: "подключён";
+                    color: Ui.good;
+                    vertical-alignment: center;
+                    clicked => { root.account(a.id, false); }
+                }
+                if !a.busy && !a.connected: LinkText {
+                    text: "подключить";
+                    vertical-alignment: center;
+                    clicked => { root.account(a.id, true); }
+                }
+            }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-top: 6px;
+                spacing: 8px;
+                Text {
+                    text: root.speed-text;
+                    font-size: 12.5px;
+                    color: Ui.text2;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                IconBtn {
+                    icon: Icons.settings;
+                    bordered: false;
+                    tip: "Настройки";
+                    width: 32px;
+                    height: 32px;
+                    icon-size: 18px;
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
+    }
+}

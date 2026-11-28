@@ -39,8 +39,11 @@ pub fn zip_note() -> String {
 /// Ссылка для скачивания: та же, но с `dl=1`.
 pub fn direct_link(url: &str) -> String {
     let Ok(mut u) = Url::parse(url) else { return url.to_string() };
-    let pairs: Vec<(String, String)> =
-        u.query_pairs().filter(|(k, _)| k != "dl" && k != "raw").map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    let pairs: Vec<(String, String)> = u
+        .query_pairs()
+        .filter(|(k, _)| k != "dl" && k != "raw")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
     {
         let mut q = u.query_pairs_mut();
         q.clear();
@@ -74,7 +77,7 @@ fn link_name(url: &str) -> String {
     let last = u
         .as_ref()
         .and_then(|u| u.path_segments())
-        .and_then(|s| s.filter(|x| !x.is_empty()).last().map(String::from))
+        .and_then(|mut s| s.rfind(|x| !x.is_empty()).map(String::from))
         .unwrap_or_else(|| "Dropbox".into());
     unescape(&last)
 }
@@ -111,7 +114,12 @@ impl Dropbox {
         Box::pin(async move {
             let mut out = Vec::new();
             let mut r = self
-                .rpc(ctx, token, "files/list_folder", json!({"path": path, "shared_link": {"url": link}, "limit": 2000}))
+                .rpc(
+                    ctx,
+                    token,
+                    "files/list_folder",
+                    json!({"path": path, "shared_link": {"url": link}, "limit": 2000}),
+                )
                 .await?;
             loop {
                 for e in r.get("entries").and_then(Value::as_array).cloned().unwrap_or_default() {
@@ -148,7 +156,9 @@ impl Dropbox {
         let resp = ctx.guard(async { Ok(ctx.http.get(&d).header(RANGE, "bytes=0-0").send().await?) }).await?;
         let code = resp.status().as_u16();
         if matches!(code, 400 | 403 | 404 | 410) {
-            return Err(Error::LinkNotFound("Ссылка не открылась: она удалена, неправильная или доступ закрыт.".into()));
+            return Err(Error::LinkNotFound(
+                "Ссылка не открылась: она удалена, неправильная или доступ закрыт.".into(),
+            ));
         }
         if code == 429 || code == 460 || code == 509 {
             return Err(Error::Limit("Dropbox: превышен лимит скачиваний по этой ссылке. Повторю позже.".into()));
@@ -165,7 +175,10 @@ impl Dropbox {
         }
         let name = h.get(CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()).and_then(disposition_name);
         let size = if code == 206 {
-            h.get(CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit('/').next()).and_then(|t| t.parse().ok())
+            h.get(CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.rsplit('/').next())
+                .and_then(|t| t.parse().ok())
         } else {
             h.get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok())
         };
@@ -206,7 +219,13 @@ impl Provider for Dropbox {
             }
         }
         clean.set_fragment(None);
-        Some(LinkRef { provider: ProviderId::Dropbox, url: url.to_string(), key: clean.to_string(), base: String::new(), kind })
+        Some(LinkRef {
+            provider: ProviderId::Dropbox,
+            url: url.to_string(),
+            key: clean.to_string(),
+            base: String::new(),
+            kind,
+        })
     }
 
     async fn list(&self, ctx: &Ctx, link: &LinkRef) -> Result<Tree> {
@@ -273,11 +292,15 @@ mod tests {
 
     #[test]
     fn parses_links() {
-        let l = p("https://www.dropbox.com/scl/fi/abc123/%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC.mov?rlkey=k1&e=1&dl=0").unwrap();
+        let l =
+            p("https://www.dropbox.com/scl/fi/abc123/%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC.mov?rlkey=k1&e=1&dl=0").unwrap();
         assert_eq!(l.kind, LinkKind::File);
         assert_eq!(l.key, "https://www.dropbox.com/scl/fi/abc123/%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC.mov?rlkey=k1");
         assert_eq!(link_name(&l.key), "Фильм.mov");
-        assert_eq!(direct_link(&l.key), "https://www.dropbox.com/scl/fi/abc123/%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC.mov?rlkey=k1&dl=1");
+        assert_eq!(
+            direct_link(&l.key),
+            "https://www.dropbox.com/scl/fi/abc123/%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC.mov?rlkey=k1&dl=1"
+        );
         assert_eq!(p("https://www.dropbox.com/scl/fo/xyz/AAA?rlkey=q&dl=0").unwrap().kind, LinkKind::Folder);
         assert_eq!(p("https://dropbox.com/sh/old/AAB").unwrap().kind, LinkKind::Folder);
         assert_eq!(p("https://www.dropbox.com/s/old/file.zip?dl=0").unwrap().kind, LinkKind::File);

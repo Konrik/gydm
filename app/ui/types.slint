@@ -1,0 +1,66 @@
+import { Badge } from "theme.slint";
+
+export struct JobItem {
+    id: int,
+    badge: Badge,
+    title: string,
+    right: string,
+    status: string,
+    pct: float,
+    // running, paused, queued, error, reading, picking
+    state: string,
+}
+
+export struct DoneItem {
+    id: int,
+    badge: Badge,
+    title: string,
+    meta: string,
+}
+
+// Строка дерева файлов
+export struct Row {
+    node: int,
+    depth: int,
+    name: string,
+    size: string,
+    folder: bool,
+    expandable: bool,
+    expanded: bool,
+    // 0 — снята, 1 — стоит, 2 — частично
+    check: int,
+    status: string,
+    // 0 — серый, 1 — готово, 2 — ошибка, 3 — качается, 4 — обычный
+    kind: int,
+    pct: float,
+    active: bool,
+    can-check: bool,
+    can-retry: bool,
+}
+
+export struct Stat {
+    k: string,
+    v: string,
+    u: string,
+}
+
+export struct LogLine {
+    time: string,
+    text: string,
+    // 0 — сведения, 1 — предупреждение, 2 — ошибка
+    level: int,
+}
+
+export struct Account {
+    id: string,
+    name: string,
+    badge: Badge,
+    connected: bool,
+    busy: bool,
+}
+
+export struct Service {
+    name: string,
+    badge: Badge,
+    on: bool,
+}

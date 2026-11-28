@@ -234,7 +234,9 @@ async fn fetch(
 
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
         remove(part)?;
-        return Err(Error::Http { code: 416, text: "сервер не дал докачку, начну файл заново".into() });
+        return Err(Error::Http {
+            code: 416, text: "сервер не дал докачку, начну файл заново".into()
+        });
     }
     if !status.is_success() {
         return Err(Error::Http { code: status.as_u16(), text: status.canonical_reason().unwrap_or("").into() });

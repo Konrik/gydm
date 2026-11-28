@@ -56,13 +56,9 @@ pub async fn run(mut w: WorkerCtx) -> WorkerResult {
             let provider = w.provider.clone();
             let link = &w.link;
             let remote = &w.remote;
-            download_once(
-                ctx,
-                &w.shared,
-                &w.target,
-                Progress { file: &w.progress, job: &w.received },
-                || async move { provider.resolve(ctx, link, remote).await },
-            )
+            download_once(ctx, &w.shared, &w.target, Progress { file: &w.progress, job: &w.received }, || async move {
+                provider.resolve(ctx, link, remote).await
+            })
             .await
         };
         w.target.first_time = false;
@@ -123,7 +119,10 @@ pub async fn run(mut w: WorkerCtx) -> WorkerResult {
                     (w.log)(LogLevel::Error, format!("НЕ СКАЧАЛСЯ: {} — {e}", w.rel));
                     return WorkerResult::Failed(e.to_string());
                 }
-                (w.log)(LogLevel::Warn, format!("Сбой на {}: {e}. Повтор через {secs} с с того же места", w.remote.name));
+                (w.log)(
+                    LogLevel::Warn,
+                    format!("Сбой на {}: {e}. Повтор через {secs} с с того же места", w.remote.name),
+                );
                 w.ctx.set_status(format!("Сбой, жду {secs} с и продолжаю…"));
                 if w.ctx.sleep(delay).await.is_err() {
                     return WorkerResult::Cancelled;

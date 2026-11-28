@@ -1,0 +1,297 @@
+import { Ui } from "theme.slint";
+import { Btn, Card, LinkText } from "widgets.slint";
+import { LineEdit, ComboBox, CheckBox, SpinBox, ScrollView, Palette } from "std-widgets.slint";
+
+export struct SettingsData {
+    download-dir: string,
+    make-subfolder: bool,
+    conflict: int,
+    files-at-once: int,
+    jobs-at-once: int,
+    speed-limit-mb: string,
+    resume-on-start: bool,
+    use-clipboard: bool,
+    notify: bool,
+    prevent-sleep: bool,
+    verify-hash: bool,
+    unpack-zip: bool,
+    // 0 — как в системе, 1 — светлая, 2 — тёмная
+    theme: int,
+    proxy: string,
+    google-client-id: string,
+    google-client-secret: string,
+    dropbox-app-key: string,
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    Text {
+        text: root.title;
+        font-size: Ui.font-l;
+        font-weight: 600;
+        color: Ui.text;
+    }
+    @children
+}
+
+component Field inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 10px;
+    VerticalLayout {
+        width: 230px;
+        alignment: center;
+        Text {
+            text: root.label;
+            font-size: Ui.font-m;
+            color: Ui.text2;
+            wrap: word-wrap;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            font-size: Ui.font-xs;
+            color: Ui.muted;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+export component SettingsWindow inherits Window {
+    in-out property <SettingsData> data;
+    in property <string> data-dir;
+    in property <string> font: "Inter";
+    callback save(SettingsData);
+    callback cancel();
+    callback browse();
+    callback open-data-dir();
+
+    title: "Настройки — Загрузчик";
+    preferred-width: 720px;
+    preferred-height: 680px;
+    min-width: 560px;
+    min-height: 420px;
+    background: Ui.bg;
+    default-font-family: root.font;
+    default-font-size: 14px;
+
+    VerticalLayout {
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 18px;
+                Text {
+                    text: "Настройки";
+                    font-size: 24px;
+                    font-weight: 600;
+                    color: Ui.text;
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Section {
+                            title: "Скачивание";
+                            Field {
+                                label: "Папка для скачивания";
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text: root.data.download-dir;
+                                    edited(t) => { root.data.download-dir = t; }
+                                }
+                                Btn {
+                                    text: "Обзор…";
+                                    clicked => { root.browse(); }
+                                }
+                            }
+                            Field {
+                                label: "Если файл уже есть";
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: ["Докачать", "Пропустить", "Заменить"];
+                                    current-index: root.data.conflict;
+                                    selected => { root.data.conflict = self.current-index; }
+                                }
+                            }
+                            Field {
+                                label: "Файлов одновременно";
+                                hint: "Как в скриптах — 1. Больше помогает, если сервис режет скорость.";
+                                SpinBox {
+                                    minimum: 1;
+                                    maximum: 4;
+                                    value: root.data.files-at-once;
+                                    edited(v) => { root.data.files-at-once = v; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Field {
+                                label: "Ссылок одновременно";
+                                SpinBox {
+                                    minimum: 1;
+                                    maximum: 4;
+                                    value: root.data.jobs-at-once;
+                                    edited(v) => { root.data.jobs-at-once = v; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Field {
+                                label: "Ограничение скорости, МБ/с";
+                                hint: "0 — без ограничения";
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    input-type: decimal;
+                                    text: root.data.speed-limit-mb;
+                                    edited(t) => { root.data.speed-limit-mb = t; }
+                                }
+                            }
+                            CheckBox {
+                                text: "Создавать подпапку с именем ссылки";
+                                checked: root.data.make-subfolder;
+                                toggled => { root.data.make-subfolder = self.checked; }
+                            }
+                            CheckBox {
+                                text: "Проверять контрольные суммы, если сервис их даёт";
+                                checked: root.data.verify-hash;
+                                toggled => { root.data.verify-hash = self.checked; }
+                            }
+                            CheckBox {
+                                text: "Распаковывать ZIP папок Dropbox";
+                                checked: root.data.unpack-zip;
+                                toggled => { root.data.unpack-zip = self.checked; }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Section {
+                            title: "Поведение";
+                            CheckBox {
+                                text: "Продолжать незаконченные загрузки после запуска";
+                                checked: root.data.resume-on-start;
+                                toggled => { root.data.resume-on-start = self.checked; }
+                            }
+                            CheckBox {
+                                text: "Подставлять ссылку из буфера обмена";
+                                checked: root.data.use-clipboard;
+                                toggled => { root.data.use-clipboard = self.checked; }
+                            }
+                            CheckBox {
+                                text: "Уведомление Windows, когда всё скачано";
+                                checked: root.data.notify;
+                                toggled => { root.data.notify = self.checked; }
+                            }
+                            CheckBox {
+                                text: "Не давать компьютеру засыпать во время скачивания";
+                                checked: root.data.prevent-sleep;
+                                toggled => { root.data.prevent-sleep = self.checked; }
+                            }
+                            Field {
+                                label: "Тема";
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: ["Как в системе", "Светлая", "Тёмная"];
+                                    current-index: root.data.theme;
+                                    selected => { root.data.theme = self.current-index; }
+                                }
+                            }
+                            Field {
+                                label: "Прокси";
+                                hint: "Пусто — системный, none — без прокси, или http://адрес:порт";
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text: root.data.proxy;
+                                    edited(t) => { root.data.proxy = t; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Section {
+                            title: "Аккаунты";
+                            Text {
+                                text: "Аккаунты нужны только для полного дерева папок и обхода лимитов. Если ключи приложения не встроены в сборку, впишите свои из Google Cloud Console и Dropbox App Console.";
+                                font-size: Ui.font-s;
+                                color: Ui.muted;
+                                wrap: word-wrap;
+                            }
+                            Field {
+                                label: "Google: Client ID";
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text: root.data.google-client-id;
+                                    edited(t) => { root.data.google-client-id = t; }
+                                }
+                            }
+                            Field {
+                                label: "Google: Client secret";
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    input-type: password;
+                                    text: root.data.google-client-secret;
+                                    edited(t) => { root.data.google-client-secret = t; }
+                                }
+                            }
+                            Field {
+                                label: "Dropbox: App key";
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text: root.data.dropbox-app-key;
+                                    edited(t) => { root.data.dropbox-app-key = t; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Данные приложения: " + root.data-dir;
+                        font-size: Ui.font-s;
+                        color: Ui.muted;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    LinkText {
+                        text: "открыть";
+                        vertical-alignment: center;
+                        clicked => { root.open-data-dir(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Ui.border;
+        }
+        HorizontalLayout {
+            padding: 14px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 8px;
+            alignment: end;
+            Btn {
+                text: "Отмена";
+                clicked => { root.cancel(); }
+            }
+            Btn {
+                text: "Сохранить";
+                primary: true;
+                clicked => { root.save(root.data); }
+            }
+        }
+    }
+}

@@ -1,0 +1,190 @@
+import { Ui } from "theme.slint";
+import { Icon, Icons, Check, Bar, ToolBtn, LinkText } from "widgets.slint";
+import { Row } from "types.slint";
+import { ListView, LineEdit, ComboBox } from "std-widgets.slint";
+
+export component FileRow inherits Rectangle {
+    in property <Row> item;
+    in property <bool> show-check: true;
+    in property <bool> flat: false;
+    callback toggle(bool);
+    callback expand();
+    callback retry();
+    callback open();
+
+    property <color> scolor: item.kind == 1 ? Ui.good : item.kind == 2 ? Ui.bad : item.kind == 3 ? Ui.text : item.kind == 4 ? Ui.text2 : Ui.muted;
+    height: 38px;
+    background: hta.has-hover ? Ui.hover.with-alpha(0.6) : transparent;
+    hta := TouchArea {
+        double-clicked => {
+            if (item.folder) {
+                root.expand();
+            } else {
+                root.open();
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Ui.row-border;
+    }
+    HorizontalLayout {
+        padding-left: 16px + (flat ? 0 : item.depth) * 26px;
+        padding-right: 16px;
+        spacing: 10px;
+        // стрелка раскрытия
+        if !flat: Rectangle {
+            width: 14px;
+            if item.expandable: Icon {
+                commands: item.expanded ? Icons.chevron-down : Icons.chevron-right;
+                color: Ui.faint;
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+            }
+            if item.expandable: TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.expand(); }
+            }
+        }
+        if show-check: Check {
+            y: (parent.height - self.height) / 2;
+            state: item.check;
+            enabled: item.can-check;
+            toggled(shift) => { root.toggle(shift); }
+        }
+        if item.folder: Icon {
+            commands: Icons.folder;
+            width: 17px;
+            height: 17px;
+            weight: 1.5;
+            color: Ui.folder-stroke;
+            fill-color: Ui.folder-fill;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: item.name;
+            color: Ui.text;
+            font-size: Ui.font-b;
+            font-weight: item.folder ? 600 : 400;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: item.size;
+            width: 90px;
+            horizontal-alignment: right;
+            color: Ui.text2.with-alpha(0.85);
+            font-size: Ui.font-m;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            width: flat ? 260px : 170px;
+            spacing: 8px;
+            alignment: end;
+            if item.active: Bar {
+                width: 70px;
+                height: 4px;
+                y: (parent.height - self.height) / 2;
+                pct: item.pct;
+            }
+            Text {
+                text: item.status;
+                color: scolor;
+                font-size: Ui.font-m;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            if item.can-retry: LinkText {
+                text: "Повторить";
+                vertical-alignment: center;
+                clicked => { root.retry(); }
+            }
+        }
+    }
+}
+
+// Панель выбора над деревом
+export component TreeTools inherits HorizontalLayout {
+    in property <[string]> extensions;
+    in property <bool> enabled: true;
+    in-out property <string> search;
+    in-out property <string> mask;
+    callback tool(string);
+    callback ext(string);
+    callback apply-mask(string);
+    callback search-changed(string);
+    spacing: 6px;
+    ToolBtn {
+        text: "Все";
+        enabled: root.enabled;
+        clicked => { root.tool("all"); }
+    }
+    ToolBtn {
+        text: "Ничего";
+        enabled: root.enabled;
+        clicked => { root.tool("none"); }
+    }
+    ToolBtn {
+        text: "Инвертировать";
+        enabled: root.enabled;
+        clicked => { root.tool("invert"); }
+    }
+    ToolBtn {
+        text: "Чётные";
+        enabled: root.enabled;
+        clicked => { root.tool("even"); }
+    }
+    ToolBtn {
+        text: "Нечётные";
+        enabled: root.enabled;
+        clicked => { root.tool("odd"); }
+    }
+    if extensions.length > 1: ComboBox {
+        height: 28px;
+        width: 110px;
+        model: extensions;
+        enabled: root.enabled;
+        selected(v) => { root.ext(v); }
+    }
+    LineEdit {
+        height: 28px;
+        width: 130px;
+        placeholder-text: "Маска: *.mov";
+        text <=> root.mask;
+        enabled: root.enabled;
+        accepted(t) => { root.apply-mask(t); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    LineEdit {
+        height: 28px;
+        width: 170px;
+        placeholder-text: "Поиск";
+        text <=> root.search;
+        edited(t) => { root.search-changed(t); }
+    }
+}
+
+// Список строк дерева
+export component FileList inherits ListView {
+    in property <[Row]> rows;
+    in property <bool> show-check: true;
+    in property <bool> flat: false;
+    in property <string> empty-text: "Пусто";
+    callback toggle(int, bool);
+    callback expand(int);
+    callback retry(int);
+    callback open(int);
+    for r[i] in rows: FileRow {
+        item: r;
+        show-check: root.show-check;
+        flat: root.flat;
+        toggle(s) => { root.toggle(i, s); }
+        expand => { root.expand(i); }
+        retry => { root.retry(r.node); }
+        open => { root.open(r.node); }
+    }
+}

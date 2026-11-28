@@ -16,11 +16,8 @@ pub fn unzip(zip_path: &Path) -> io::Result<(PathBuf, usize)> {
         let mut e = a.by_index(i).map_err(io::Error::other)?;
         // имена из архива чистим так же, как имена из облака; «..» и абсолютные пути отбрасываем
         let raw = e.name().map_err(io::Error::other)?.to_string();
-        let parts: Vec<String> = raw
-            .split(['/', '\\'])
-            .filter(|p| !p.is_empty() && *p != "." && *p != "..")
-            .map(clean_name)
-            .collect();
+        let parts: Vec<String> =
+            raw.split(['/', '\\']).filter(|p| !p.is_empty() && *p != "." && *p != "..").map(clean_name).collect();
         if parts.is_empty() || raw.split(['/', '\\']).any(|p| p == "..") {
             continue;
         }

@@ -1,0 +1,260 @@
+import { Ui, Badge } from "theme.slint";
+
+// Иконка из одной SVG-кривой (viewBox 24×24, как в макете)
+export component Icon inherits Path {
+    in property <color> color: Ui.text2;
+    in property <float> weight: 2;
+    in property <bool> filled: false;
+    in property <color> fill-color: transparent;
+    width: 16px;
+    height: 16px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: filled ? transparent : color;
+    stroke-width: weight * 1px * self.width / 24px;
+    stroke-line-cap: round;
+    fill: filled ? color : fill-color;
+}
+
+export global Icons {
+    out property <string> download: "M12 4v11m0 0l-4-4m4 4l4-4M5 19h14";
+    out property <string> plus: "M12 5v14M5 12h14";
+    out property <string> pause: "M9 6v12M15 6v12";
+    out property <string> play: "M8 5.5v13l10.5-6.5z";
+    out property <string> folder: "M3 7.5A1.5 1.5 0 014.5 6H9l2 2h8.5A1.5 1.5 0 0121 9.5v8A1.5 1.5 0 0119.5 19h-15A1.5 1.5 0 013 17.5z";
+    out property <string> copy: "M8 8h11v11H8zM16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2";
+    out property <string> check: "M6 12.5l4 4 8-9";
+    out property <string> dash: "M7 12h10";
+    out property <string> settings: "M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 110 4 2 2 0 010-4M10 15a2 2 0 110 4 2 2 0 010-4";
+    out property <string> chevron-right: "M10 7l5 5-5 5";
+    out property <string> chevron-down: "M7 10l5 5 5-5";
+    out property <string> close: "M7 7l10 10M17 7L7 17";
+    out property <string> retry: "M5 12a7 7 0 0112-4.9L19 9M19 4v5h-5M19 12a7 7 0 01-12 4.9L5 15M5 20v-5h5";
+    out property <string> trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12";
+    out property <string> search: "M11 5a6 6 0 110 12 6 6 0 010-12M16 16l4 4";
+    out property <string> warn: "M12 4l9 16H3zM12 10v4M12 17v.5";
+    out property <string> link: "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1";
+}
+
+// Квадратик с буквой сервиса
+export component ProviderBadge inherits Rectangle {
+    in property <Badge> badge;
+    in property <length> size: 28px;
+    width: size;
+    height: size;
+    border-radius: size * 0.25;
+    background: badge.bg;
+    Text {
+        text: badge.letter;
+        color: badge.fg;
+        font-weight: 700;
+        font-size: size * 0.46;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Кнопка: основная (цвет акцента) или обычная (белая с рамкой)
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    in property <bool> danger: false;
+    callback clicked();
+    height: compact ? 30px : 36px;
+    min-width: lay.min-width;
+    horizontal-stretch: 0;
+    border-radius: compact ? 7px : 8px;
+    background: !enabled ? (primary ? Ui.accent.with-alpha(0.45) : Ui.card)
+        : primary ? (ta.pressed ? Ui.accent.darker(0.2) : ta.has-hover ? Ui.accent.darker(0.1) : Ui.accent)
+        : (ta.pressed ? Ui.track : ta.has-hover ? Ui.hover : Ui.card);
+    border-width: primary ? 0px : 1px;
+    border-color: Ui.border;
+    opacity: enabled || primary ? 1 : 0.55;
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    lay := HorizontalLayout {
+        padding-left: compact ? 10px : 14px;
+        padding-right: compact ? 10px : 14px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            commands: root.icon;
+            color: primary ? #fff : danger ? Ui.bad : Ui.text;
+            width: compact ? 14px : 16px;
+            height: compact ? 14px : 16px;
+        }
+        Text {
+            text: root.text;
+            color: primary ? #fff : danger ? Ui.bad : Ui.text;
+            font-size: compact ? Ui.font-s : Ui.font-m;
+            font-weight: primary ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Квадратная кнопка с иконкой
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <bool> bordered: true;
+    in property <bool> enabled: true;
+    in property <string> tip;
+    in property <length> icon-size: 16px;
+    in property <color> icon-color: Ui.text2;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: ta.pressed ? Ui.track : ta.has-hover ? Ui.hover : (bordered ? Ui.card : transparent);
+    border-width: bordered ? 1px : 0px;
+    border-color: Ui.border;
+    opacity: enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: tip;
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        commands: root.icon;
+        color: root.icon-color;
+        width: root.icon-size;
+        height: root.icon-size;
+    }
+}
+
+// Галочка: 0 — снята, 1 — стоит, 2 — частично
+export component Check inherits Rectangle {
+    in property <int> state;
+    in property <bool> enabled: true;
+    callback toggled(bool /* shift */);
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: state == 0 ? Ui.card : Ui.accent;
+    border-width: state == 0 ? 1.5px : 0px;
+    border-color: ta.has-hover ? Ui.accent : Ui.faint;
+    opacity: enabled ? 1 : 0.4;
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.toggled(e.modifiers.shift);
+            }
+        }
+    }
+    if state == 1: Icon {
+        commands: Icons.check;
+        color: #fff;
+        weight: 3;
+        width: 12px;
+        height: 12px;
+    }
+    if state == 2: Icon {
+        commands: Icons.dash;
+        color: #fff;
+        weight: 3;
+        width: 12px;
+        height: 12px;
+    }
+}
+
+// Полоса прогресса
+export component Bar inherits Rectangle {
+    in property <float> pct; // 0..100
+    in property <color> bar-color: Ui.accent;
+    height: 4px;
+    border-radius: self.height / 2;
+    background: Ui.track;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.pct, 0, 100) / 100;
+        height: parent.height;
+        border-radius: parent.height / 2;
+        background: root.bar-color;
+        animate width { duration: 300ms; }
+    }
+}
+
+// Маленькая кнопка панели инструментов дерева
+export component ToolBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 28px;
+    min-width: t.preferred-width + 20px;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: active ? Ui.accent.with-alpha(0.12) : ta.pressed ? Ui.track : ta.has-hover ? Ui.hover : transparent;
+    border-width: 1px;
+    border-color: active ? Ui.accent : Ui.border;
+    opacity: enabled ? 1 : 0.45;
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    t := Text {
+        text: root.text;
+        font-size: Ui.font-s;
+        color: active ? Ui.accent : Ui.text2;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Ссылка-кнопка
+export component LinkText inherits Text {
+    callback clicked();
+    color: ta.has-hover ? Ui.link.darker(0.15) : Ui.link;
+    font-size: Ui.font-s;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Карточка
+export component Card inherits Rectangle {
+    background: Ui.card;
+    border-width: 1px;
+    border-color: Ui.border;
+    border-radius: 14px;
+}
+
+// Плашка-предупреждение
+export component Note inherits Rectangle {
+    in property <string> text;
+    background: Ui.warn-bg;
+    border-radius: 10px;
+    height: nl.preferred-height;
+    nl := HorizontalLayout {
+        padding: 10px;
+        padding-left: 12px;
+        spacing: 10px;
+        Icon {
+            commands: Icons.warn;
+            color: Ui.warn-text;
+            y: 12px;
+        }
+        Text {
+            text: root.text;
+            color: Ui.warn-text;
+            font-size: Ui.font-m;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+}

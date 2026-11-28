@@ -1,0 +1,367 @@
+import { Ui, Badge } from "theme.slint";
+import { Icon, Icons, ProviderBadge, Btn, Card, Note, LinkText } from "widgets.slint";
+import { Row, Service } from "types.slint";
+import { FileList, TreeTools } from "files.slint";
+import { LineEdit, ComboBox, CheckBox } from "std-widgets.slint";
+
+// Новая загрузка: ссылка → «Читаю содержимое…» → дерево → куда и как
+export component NewJobView inherits VerticalLayout {
+    // 0 — ввод ссылки, 1 — чтение, 2 — выбор файлов
+    in property <int> step;
+    in-out property <string> link;
+    in property <[Service]> services;
+    in property <string> detected;
+    in property <string> reading-text;
+    in property <string> error;
+    in property <string> title;
+    in property <Badge> badge;
+    in property <string> service;
+    in property <string> note;
+    in property <[Row]> rows;
+    in property <[string]> extensions;
+    in property <string> summary;
+    in-out property <string> dest;
+    in-out property <bool> make-sub;
+    in property <string> sub-name;
+    in property <bool> single-file;
+    in-out property <int> conflict;
+    in-out property <string> search;
+    in-out property <string> mask;
+    in property <bool> can-start;
+
+    callback link-edited(string);
+    callback open-link();
+    callback paste();
+    callback cancel();
+    callback browse();
+    callback start(bool /* сейчас */);
+    callback toggle(int, bool);
+    callback expand(int);
+    callback tool(string);
+    callback ext(string);
+    callback apply-mask(string);
+    callback search-changed(string);
+
+    padding: 24px;
+    padding-left: 28px;
+    padding-right: 28px;
+    spacing: 18px;
+
+    HorizontalLayout {
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            if root.step == 2: HorizontalLayout {
+                spacing: 6px;
+                ProviderBadge {
+                    badge: root.badge;
+                    size: 18px;
+                }
+                Text {
+                    text: root.service;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    color: Ui.text2;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.step == 2 ? root.title : "Новая загрузка";
+                font-size: 24px;
+                font-weight: 600;
+                color: Ui.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.step == 0 ? "Вставьте ссылку на Google Drive, Яндекс Диск, Dropbox или Облако Mail.ru. Можно несколько — по одной в строке или через пробел."
+                    : root.step == 1 ? "Читаю, что лежит по ссылке…" : "Отметьте, что скачать, выберите папку и нажмите «Скачать».";
+                font-size: Ui.font-m;
+                color: Ui.muted;
+                wrap: word-wrap;
+            }
+        }
+        Btn {
+            text: "Отмена";
+            y: 0;
+            clicked => { root.cancel(); }
+        }
+    }
+
+    // ссылка
+    Card {
+        VerticalLayout {
+            padding: 16px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                le := LineEdit {
+                    height: 36px;
+                    horizontal-stretch: 1;
+                    text <=> root.link;
+                    placeholder-text: "https://disk.yandex.ru/d/…";
+                    enabled: root.step != 1;
+                    edited(t) => { root.link-edited(t); }
+                    accepted => { root.open-link(); }
+                    init => { self.focus(); }
+                }
+                Btn {
+                    text: "Вставить";
+                    icon: Icons.copy;
+                    enabled: root.step != 1;
+                    clicked => { root.paste(); }
+                }
+                Btn {
+                    text: root.step == 2 ? "Открыть заново" : "Открыть";
+                    primary: root.step != 2;
+                    enabled: root.step != 1 && root.link != "";
+                    clicked => { root.open-link(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                for s in root.services: HorizontalLayout {
+                    spacing: 6px;
+                    opacity: s.on || root.detected == "" ? 1 : 0.35;
+                    ProviderBadge {
+                        badge: s.badge;
+                        size: 18px;
+                    }
+                    Text {
+                        text: s.name;
+                        font-size: Ui.font-s;
+                        color: s.on ? Ui.text : Ui.muted;
+                        font-weight: s.on ? 600 : 400;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.detected != "": Text {
+                    text: root.detected;
+                    font-size: Ui.font-s;
+                    color: Ui.muted;
+                    vertical-alignment: center;
+                }
+            }
+            if root.error != "": Text {
+                text: root.error;
+                color: Ui.bad;
+                font-size: Ui.font-m;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.step == 1: Card {
+        height: 120px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            Text {
+                text: "Читаю содержимое…";
+                font-size: Ui.font-l;
+                font-weight: 600;
+                color: Ui.text;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.reading-text;
+                font-size: Ui.font-m;
+                color: Ui.muted;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    if root.step == 2 && root.note != "": Note {
+        text: root.note;
+    }
+
+    if root.step == 2: Card {
+        vertical-stretch: 1;
+        clip: true;
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 16px;
+                padding-right: 16px;
+                TreeTools {
+                    extensions: root.extensions;
+                    search <=> root.search;
+                    mask <=> root.mask;
+                    enabled: !root.single-file;
+                    tool(t) => { root.tool(t); }
+                    ext(e) => { root.ext(e); }
+                    apply-mask(m) => { root.apply-mask(m); }
+                    search-changed(s) => { root.search-changed(s); }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Ui.tab-border;
+            }
+            FileList {
+                rows: root.rows;
+                toggle(i, s) => { root.toggle(i, s); }
+                expand(i) => { root.expand(i); }
+            }
+            Rectangle {
+                height: 1px;
+                background: Ui.tab-border;
+            }
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 16px;
+                Text {
+                    text: root.summary;
+                    font-size: Ui.font-m;
+                    color: Ui.text2;
+                }
+            }
+        }
+    }
+
+    if root.step == 2: Card {
+        VerticalLayout {
+            padding: 16px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Куда:";
+                    width: 150px;
+                    color: Ui.text2;
+                    font-size: Ui.font-m;
+                    vertical-alignment: center;
+                }
+                LineEdit {
+                    height: 34px;
+                    horizontal-stretch: 1;
+                    text <=> root.dest;
+                }
+                Btn {
+                    text: "Обзор…";
+                    clicked => { root.browse(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Если файл уже есть:";
+                    width: 150px;
+                    color: Ui.text2;
+                    font-size: Ui.font-m;
+                    vertical-alignment: center;
+                }
+                ComboBox {
+                    width: 200px;
+                    height: 34px;
+                    model: ["Докачать", "Пропустить", "Заменить"];
+                    current-index <=> root.conflict;
+                }
+                Text {
+                    text: root.conflict == 0 ? "тот же размер — готово, меньше — докачать" : root.conflict == 1 ? "уже скачанные файлы не трогаю" : "скачаю всё заново";
+                    font-size: Ui.font-s;
+                    color: Ui.muted;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+            HorizontalLayout {
+                padding-left: 158px;
+                CheckBox {
+                    text: root.single-file ? "Один файл — подпапка не нужна" : "Создать внутри папку «" + root.sub-name + "»";
+                    checked <=> root.make-sub;
+                    enabled: !root.single-file;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Btn {
+                    text: "Скачать";
+                    icon: Icons.download;
+                    primary: true;
+                    width: 160px;
+                    enabled: root.can-start;
+                    clicked => { root.start(true); }
+                }
+                Btn {
+                    text: "В очередь";
+                    enabled: root.can-start;
+                    clicked => { root.start(false); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+    }
+
+    if root.step != 2: Rectangle { vertical-stretch: 1; }
+}
+
+// Пустой экран: очередь пуста
+export component EmptyView inherits VerticalLayout {
+    in property <[Service]> services;
+    callback new-download();
+    alignment: center;
+    spacing: 14px;
+    Rectangle {
+        height: 64px;
+        Rectangle {
+            width: 64px;
+            height: 64px;
+            border-radius: 18px;
+            background: Ui.accent.with-alpha(0.12);
+            Icon {
+                commands: Icons.download;
+                color: Ui.accent;
+                width: 30px;
+                height: 30px;
+            }
+        }
+    }
+    Text {
+        text: "Очередь пуста";
+        font-size: 22px;
+        font-weight: 600;
+        color: Ui.text;
+        horizontal-alignment: center;
+    }
+    Text {
+        text: "Скопируйте публичную ссылку и нажмите Ctrl+V в любом месте окна.";
+        font-size: Ui.font-b;
+        color: Ui.muted;
+        horizontal-alignment: center;
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 16px;
+        for s in root.services: HorizontalLayout {
+            spacing: 6px;
+            ProviderBadge {
+                badge: s.badge;
+                size: 20px;
+            }
+            Text {
+                text: s.name;
+                font-size: Ui.font-m;
+                color: Ui.text2;
+                vertical-alignment: center;
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        padding-top: 6px;
+        Btn {
+            text: "Новая загрузка";
+            icon: Icons.plus;
+            primary: true;
+            clicked => { root.new-download(); }
+        }
+    }
+}

@@ -1,0 +1,42 @@
+// Цвета варианта B; тёмная тема — те же роли.
+
+export global Ui {
+    in-out property <bool> dark: false;
+    in-out property <color> accent: #2563EB;
+
+    out property <color> bg: dark ? #111113 : #F5F5F7;
+    out property <color> sidebar: dark ? #17171A : #FBFBFC;
+    out property <color> card: dark ? #1C1C20 : #FFFFFF;
+    out property <color> border: dark ? #2E2E34 : #E4E4E7;
+    out property <color> row-border: dark ? #26262B : #F2F2F4;
+    out property <color> tab-border: dark ? #2A2A30 : #EFEFF1;
+    out property <color> text: dark ? #F4F4F5 : #18181B;
+    out property <color> text2: dark ? #D4D4D8 : #3F3F46;
+    out property <color> muted: dark ? #A1A1AA : #63636E;
+    out property <color> faint: dark ? #8B8B94 : #71717A;
+    out property <color> track: dark ? #2E2E34 : #E9E9EE;
+    out property <color> paused-bar: #A1A1AA;
+    out property <color> good: dark ? #4ADE80 : #15803D;
+    out property <color> bad: dark ? #F87171 : #B91C1C;
+    out property <color> warn-bg: dark ? #3A2E12 : #FEF3C7;
+    out property <color> warn-text: dark ? #FCD34D : #92400E;
+    out property <color> hover: dark ? #24242A : #F0F0F3;
+    out property <color> selected: dark ? #232329 : #FFFFFF;
+    out property <color> link: dark ? #60A5FA : #2563EB;
+    out property <color> folder-fill: dark ? #8A6A1E : #FDE68A;
+    out property <color> folder-stroke: dark ? #F59E0B : #B45309;
+    out property <color> overlay: dark ? #000000A0 : #18181B55;
+
+    out property <length> font-xs: 11px;
+    out property <length> font-s: 12px;
+    out property <length> font-m: 13px;
+    out property <length> font-b: 14px;
+    out property <length> font-l: 15px;
+}
+
+// Буква и цвета значка сервиса
+export struct Badge {
+    letter: string,
+    bg: color,
+    fg: color,
+}

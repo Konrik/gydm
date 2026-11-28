@@ -1,0 +1,75 @@
+name: Сборка
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Тесты (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Библиотеки для окна
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libdbus-1-dev
+      - name: Форматирование
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Тесты
+        run: cargo test -p gydm-core -p gydm-providers
+
+  windows:
+    name: Сборка и тесты (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Тесты движка и сервисов
+        run: cargo test -p gydm-core -p gydm-providers
+      - name: Сборка gydm.exe
+        run: cargo build --release -p gydm
+        env:
+          GYDM_GOOGLE_CLIENT_ID: ${{ secrets.GYDM_GOOGLE_CLIENT_ID }}
+          GYDM_GOOGLE_CLIENT_SECRET: ${{ secrets.GYDM_GOOGLE_CLIENT_SECRET }}
+          GYDM_DROPBOX_APP_KEY: ${{ secrets.GYDM_DROPBOX_APP_KEY }}
+      - name: Переносимая версия
+        shell: pwsh
+        run: |
+          $v = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'gydm' | Select-Object -ExpandProperty version
+          echo "GYDM_VERSION=$v" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force dist/gydm-portable/data | Out-Null
+          Copy-Item target/release/gydm.exe dist/gydm-portable/
+          Copy-Item installer/portable-readme.txt dist/gydm-portable/data/README.txt
+          Copy-Item app/ui/fonts/LICENSE-Inter.txt dist/gydm-portable/
+          Compress-Archive -Path dist/gydm-portable/* -DestinationPath "dist/gydm-$v-portable.zip" -Force
+      - name: Установщик (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=$env:GYDM_VERSION /DSourceDir=$PWD installer/gydm.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gydm-windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+          if-no-files-found: error
+      - name: Выпуск по тегу
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.exe

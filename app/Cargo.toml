@@ -1,0 +1,40 @@
+[package]
+name = "gydm"
+description = "Загрузчик файлов по публичным ссылкам Google Drive, Яндекс Диска, Dropbox и Облака Mail.ru"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "gydm"
+path = "src/main.rs"
+
+[dependencies]
+gydm-core.workspace = true
+gydm-providers.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+url.workspace = true
+tracing.workspace = true
+chrono.workspace = true
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+arboard = { version = "3", default-features = false }
+notify-rust = "4"
+opener = { version = "0.8", features = ["reveal"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+keyring = "4"
+oauth2 = { version = "5", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Registry", "Win32_Foundation"] }
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"

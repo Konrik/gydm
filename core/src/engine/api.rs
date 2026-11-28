@@ -56,25 +56,53 @@ pub struct StartOpts {
 #[derive(Debug, Clone)]
 pub enum Command {
     /// Новая загрузка по ссылке. С `start` — сразу в очередь со всеми файлами.
-    AddLink { url: String, start: Option<StartOpts> },
+    AddLink {
+        url: String,
+        start: Option<StartOpts>,
+    },
     /// Начать загрузку, для которой выбраны файлы.
-    Start { job: JobId, opts: StartOpts },
-    Pause { job: JobId },
-    Resume { job: JobId },
+    Start {
+        job: JobId,
+        opts: StartOpts,
+    },
+    Pause {
+        job: JobId,
+    },
+    Resume {
+        job: JobId,
+    },
     /// Удалить загрузку; `with_files` — вместе со скачанными файлами.
-    Cancel { job: JobId, with_files: bool },
+    Cancel {
+        job: JobId,
+        with_files: bool,
+    },
     /// Какие файлы отмечены. Можно менять прямо во время скачивания.
-    SetSelection { job: JobId, selected: Vec<NodeId> },
+    SetSelection {
+        job: JobId,
+        selected: Vec<NodeId>,
+    },
     /// Повторить файл с ошибкой (или все ошибки загрузки).
-    Retry { job: JobId, node: Option<NodeId> },
+    Retry {
+        job: JobId,
+        node: Option<NodeId>,
+    },
     /// Перетаскивание в очереди: поставить на место `to` (0 — первая).
-    Move { job: JobId, to: usize },
+    Move {
+        job: JobId,
+        to: usize,
+    },
     /// «Начать сейчас» — в начало очереди.
-    StartNow { job: JobId },
+    StartNow {
+        job: JobId,
+    },
     /// Обновить список с сервера.
-    Refresh { job: JobId },
+    Refresh {
+        job: JobId,
+    },
     /// Прислать полное дерево загрузки (интерфейс открыл её).
-    GetTree { job: JobId },
+    GetTree {
+        job: JobId,
+    },
     /// Убрать готовые загрузки из списка «Готово».
     ClearDone,
     SetSettings(Box<Settings>),
@@ -129,7 +157,7 @@ impl LogLevel {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_code(s: &str) -> Self {
         match s {
             "warn" => LogLevel::Warn,
             "error" => LogLevel::Error,
@@ -157,6 +185,7 @@ pub struct FileUpdate {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum Event {
     /// Загрузка появилась или изменилась (состояние, итоги, строка статуса).
     Job(JobSummary),
@@ -164,20 +193,47 @@ pub enum Event {
     /// Порядок очереди.
     Order(Vec<JobId>),
     /// Полное дерево загрузки.
-    TreeReady { job: JobId, tree: Box<JobTree> },
+    TreeReady {
+        job: JobId,
+        tree: Box<JobTree>,
+    },
     /// Файлы поменяли статус или галочку.
-    Files { job: JobId, files: Vec<FileUpdate> },
+    Files {
+        job: JobId,
+        files: Vec<FileUpdate>,
+    },
     /// Каждые 0,4 с для идущих загрузок.
-    Progress { job: JobId, done: u64, total: u64, speed: f64, active: Vec<(NodeId, u64)> },
+    Progress {
+        job: JobId,
+        done: u64,
+        total: u64,
+        speed: f64,
+        active: Vec<(NodeId, u64)>,
+    },
     /// Общая скорость всех загрузок.
     Speed(f64),
     Log(LogEntry),
     /// Места мало: спросить «Всё равно начать?».
-    LowSpace { job: JobId, free: u64, need: u64, opts: StartOpts },
+    LowSpace {
+        job: JobId,
+        free: u64,
+        need: u64,
+        opts: StartOpts,
+    },
     /// Ссылку не понял ни один сервис.
-    BadLink { url: String },
+    BadLink {
+        url: String,
+    },
     /// Загрузка закончилась — для уведомления.
-    Finished { job: JobId, name: String, ok: bool, failed: usize, dir: PathBuf },
+    Finished {
+        job: JobId,
+        name: String,
+        ok: bool,
+        failed: usize,
+        dir: PathBuf,
+    },
     /// Загрузки, восстановленные после запуска, прочитаны.
-    Restored { jobs: usize },
+    Restored {
+        jobs: usize,
+    },
 }

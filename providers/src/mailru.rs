@@ -77,7 +77,9 @@ impl Listing<'_> {
             match self.ctx.api_json(self.p.req(url)).await {
                 Ok(r) => {
                     let r = unwrap_body(r);
-                    if r.get("list").is_some_and(|l| !l.is_null()) || str_of(&r, "type").is_some() || str_of(&r, "kind").is_some()
+                    if r.get("list").is_some_and(|l| !l.is_null())
+                        || str_of(&r, "type").is_some()
+                        || str_of(&r, "kind").is_some()
                     {
                         *self.api.lock().unwrap() = Some(ListApi::V4);
                         return Ok(r);
@@ -105,8 +107,14 @@ impl Listing<'_> {
                 Some(p) => p,
                 None => self.folder(weblink, all.len()).await?,
             };
-            let list: Vec<Value> =
-                r.get("list").and_then(Value::as_array).cloned().unwrap_or_default().into_iter().filter(|x| !x.is_null()).collect();
+            let list: Vec<Value> = r
+                .get("list")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|x| !x.is_null())
+                .collect();
             let n = list.len();
             all.extend(list);
             let total = r.get("count").filter(|c| c.is_object()).map(count_total);
@@ -192,7 +200,13 @@ impl Provider for MailRu {
         if weblink.split('/').filter(|s| !s.is_empty()).count() < 2 {
             return None;
         }
-        Some(LinkRef { provider: ProviderId::MailRu, url: url.to_string(), key: weblink, base: String::new(), kind: LinkKind::Unknown })
+        Some(LinkRef {
+            provider: ProviderId::MailRu,
+            url: url.to_string(),
+            key: weblink,
+            base: String::new(),
+            kind: LinkKind::Unknown,
+        })
     }
 
     async fn list(&self, ctx: &Ctx, link: &LinkRef) -> Result<Tree> {
@@ -230,7 +244,9 @@ impl Provider for MailRu {
 
     async fn resolve(&self, ctx: &Ctx, _link: &LinkRef, file: &RemoteFile) -> Result<DirectUrl> {
         let base = self.download_base(ctx).await?;
-        Ok(DirectUrl::get(format!("{base}/{}", esc_path(&file.remote))).header("User-Agent", UA).header("Referer", REFERER))
+        Ok(DirectUrl::get(format!("{base}/{}", esc_path(&file.remote)))
+            .header("User-Agent", UA)
+            .header("Referer", REFERER))
     }
 }
 

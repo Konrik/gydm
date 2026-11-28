@@ -54,9 +54,7 @@ impl GDrive {
     async fn probe(&self, ctx: &Ctx, id: &str) -> Result<Probe> {
         let mut url = self.download_url(id);
         for _ in 0..3 {
-            let resp = ctx
-                .guard(async { Ok(ctx.http.get(&url).header(RANGE, "bytes=0-0").send().await?) })
-                .await?;
+            let resp = ctx.guard(async { Ok(ctx.http.get(&url).header(RANGE, "bytes=0-0").send().await?) }).await?;
             let code = resp.status().as_u16();
             if code == 404 {
                 return Err(Error::LinkNotFound("Файл не найден: ссылка удалена или неправильная.".into()));
@@ -398,14 +396,20 @@ impl Provider for GDrive {
             let (name, entries) = self.folder_page(ctx, &link.key).await?;
             let items = self.fill_public(ctx, &link.key, entries, &mut cnt).await?;
             let note = (items.is_empty()).then(|| {
-                "Google не показал содержимое папки без входа. Подключи аккаунт Google — тогда будет полное дерево.".to_string()
+                "Google не показал содержимое папки без входа. Подключи аккаунт Google — тогда будет полное дерево."
+                    .to_string()
             });
             let name = if name.is_empty() { "Google Drive".to_string() } else { name };
             return Ok(Tree { name, single_file: false, items, note });
         }
         let p = self.probe(ctx, &link.key).await?;
         let name = p.name.unwrap_or_else(|| link.key.clone());
-        Ok(Tree { name: name.clone(), single_file: true, items: vec![RemoteNode::file(name, link.key.clone(), p.size)], note: None })
+        Ok(Tree {
+            name: name.clone(),
+            single_file: true,
+            items: vec![RemoteNode::file(name, link.key.clone(), p.size)],
+            note: None,
+        })
     }
 
     async fn resolve(&self, ctx: &Ctx, _link: &LinkRef, file: &RemoteFile) -> Result<DirectUrl> {

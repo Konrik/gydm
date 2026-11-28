@@ -62,7 +62,7 @@ impl ProviderId {
         }
     }
 
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn from_code(s: &str) -> Option<Self> {
         Some(match s {
             "yandex" => ProviderId::Yandex,
             "mailru" => ProviderId::MailRu,
@@ -203,7 +203,7 @@ impl JobState {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_code(s: &str) -> Self {
         match s {
             "reading" => JobState::Reading,
             "picking" => JobState::Picking,
@@ -250,7 +250,7 @@ impl FileStatus {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_code(s: &str) -> Self {
         match s {
             "active" | "queued" => FileStatus::Queued,
             "done" => FileStatus::Done,
@@ -297,7 +297,7 @@ impl ConflictMode {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_code(s: &str) -> Self {
         match s {
             "skip" => ConflictMode::Skip,
             "replace" => ConflictMode::Replace,

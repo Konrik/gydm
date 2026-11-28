@@ -97,11 +97,7 @@ fn is_disk_full(e: &io::Error) -> bool {
         return true;
     }
     // ERROR_DISK_FULL = 112, ERROR_HANDLE_DISK_FULL = 39 (Windows); ENOSPC = 28 (Linux)
-    if cfg!(windows) {
-        matches!(e.raw_os_error(), Some(112) | Some(39))
-    } else {
-        e.raw_os_error() == Some(28)
-    }
+    if cfg!(windows) { matches!(e.raw_os_error(), Some(112) | Some(39)) } else { e.raw_os_error() == Some(28) }
 }
 
 /// Самое внутреннее (понятное) сообщение об ошибке.
