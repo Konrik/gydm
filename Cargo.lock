@@ -2032,6 +2032,7 @@ dependencies = [
  "notify-rust",
  "oauth2",
  "opener",
+ "raw-window-handle",
  "reqwest",
  "rfd",
  "serde",
@@ -2043,6 +2044,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
  "winresource",
 ]
@@ -5429,6 +5431,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]

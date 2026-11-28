@@ -23,3 +23,11 @@
 
 - Тексты интерфейса и сообщения пользователю — по-русски, простыми словами.
 - Сообщения коммитов — по-русски.
+
+## Команды
+
+- Тесты движка и сервисов: `cargo test -p gydm-core -p gydm-providers`
+- Проверка как в CI: `cargo fmt --all --check` и `cargo clippy --workspace --all-targets -- -D warnings`
+- Демо окна без интернета: `cargo run -p gydm --example demo` (`GYDM_DEMO_SCENE=new|empty`, `GYDM_DEMO_DARK=1`)
+- Папка данных для отладки: переменная `GYDM_DATA_DIR`; журнал: `GYDM_LOG=debug`
+- Сборка Windows и установщик — в GitHub Actions (`.github/workflows/ci.yml`)

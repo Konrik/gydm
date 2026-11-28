@@ -5,6 +5,7 @@ slint::include_modules!();
 pub mod accounts;
 pub mod controller;
 pub mod platform;
+pub mod taskbar;
 pub mod view;
 
 use std::sync::Arc;

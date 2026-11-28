@@ -92,6 +92,7 @@ pub struct Controller {
     ask: Option<Ask>,
     toast_until: Option<Instant>,
     settings_window: Option<SettingsWindow>,
+    taskbar: Option<crate::taskbar::Taskbar>,
     pub close_now: bool,
     dirty: Dirty,
 }
@@ -147,6 +148,7 @@ impl Controller {
             ask: None,
             toast_until: None,
             settings_window: None,
+            taskbar: None,
             close_now: false,
             dirty: Dirty { sidebar: true, job: true, ..Default::default() },
         };
@@ -587,16 +589,21 @@ impl Controller {
         self.ui().set_speed_text(format!("↓ {sp} · {limit}").into());
     }
 
-    fn refresh_title(&self) {
+    /// Общий процент — в заголовке окна и на кнопке в панели задач.
+    fn refresh_title(&mut self) {
         let running: Vec<&JobSummary> = self.jobs.values().filter(|j| j.state == JobState::Running).collect();
+        let (d, t) = running.iter().fold((0u64, 0u64), |a, j| (a.0 + j.done, a.1 + j.total));
         let title = if running.is_empty() {
             "Загрузчик".to_string()
         } else {
-            let (d, t) = running.iter().fold((0u64, 0u64), |a, j| (a.0 + j.done, a.1 + j.total));
             let p = if t == 0 { 0.0 } else { d as f64 * 100.0 / t as f64 };
             format!("{:.0}% — Загрузчик", p.floor())
         };
-        self.ui().set_window_title(title.into());
+        let ui = self.ui();
+        ui.set_window_title(title.into());
+        let state =
+            if running.is_empty() { crate::taskbar::TaskbarState::None } else { crate::taskbar::TaskbarState::Normal };
+        self.taskbar.get_or_insert_with(crate::taskbar::Taskbar::new).set(ui.window(), state, d, t);
     }
 
     fn refresh_job(&mut self) {
