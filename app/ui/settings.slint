@@ -139,7 +139,7 @@ export component SettingsWindow inherits Window {
                             }
                             Field {
                                 label: "Файлов одновременно";
-                                hint: "1 — как в скриптах. 2–3 быстрее на папках с мелкими файлами.";
+                                hint: "2–3 быстрее на папках с мелкими файлами.";
                                 SpinBox {
                                     minimum: 1;
                                     maximum: 4;
@@ -150,7 +150,7 @@ export component SettingsWindow inherits Window {
                             }
                             Field {
                                 label: "Потоков на файл";
-                                hint: "Файл качается частями в несколько соединений. 1 — как в скриптах.";
+                                hint: "Файл качается частями в несколько соединений. 1 — одним потоком.";
                                 SpinBox {
                                     minimum: 1;
                                     maximum: 16;

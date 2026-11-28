@@ -273,7 +273,7 @@ impl Controller {
                 self.confirmed.insert(job, tree.selection().into_iter().collect());
                 self.drafts.remove(&job);
                 self.expanded.entry(job).or_insert_with(|| {
-                    // как в скриптах: раскрыты папки верхнего уровня
+                    // раскрыты папки верхнего уровня
                     tree.children(None).filter(|n| n.is_dir).map(|n| n.id).collect()
                 });
                 let prog = self.progress.entry(job).or_default();
@@ -1569,7 +1569,7 @@ impl Controller {
         crate::tray::TrayState { tooltip, resume: !active && paused, pause_enabled: active || paused }
     }
 
-    /// Закрытие окна: если идёт работа — спросить, как в скриптах.
+    /// Закрытие окна: если идёт работа — спросить.
     pub fn close_requested(&mut self) -> bool {
         if self.close_now {
             return true;

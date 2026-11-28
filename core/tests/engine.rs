@@ -293,7 +293,7 @@ async fn conflict_modes() {
     assert_eq!(std::fs::read(r.join("long.bin")).unwrap(), data(500, 16));
     let reqs = s.server.requests();
     assert!(!reqs.iter().any(|q| q.0 == "same.bin"));
-    // как в скриптах: .part с прошлого запуска меньше 64 МБ откатывается к нулю
+    // .part с прошлого запуска меньше 64 МБ откатывается к нулю
     assert!(reqs.iter().any(|q| q.0 == "short.bin" && q.1.is_none()));
     e.shutdown().await;
 

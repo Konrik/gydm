@@ -1246,7 +1246,7 @@ impl Engine {
             let r = job.received.load(Ordering::Relaxed);
             let inst = r.saturating_sub(job.last_received) as f64 / dt;
             job.last_received = r;
-            // сглаживание как в скриптах: 0,8 × прежняя + 0,2 × новая
+            // сглаживание: 0,8 × прежняя + 0,2 × новая
             job.speed = if job.speed <= 0.0 { inst } else { 0.8 * job.speed + 0.2 * inst };
             total_speed += job.speed;
             let active: Vec<(NodeId, u64)> =

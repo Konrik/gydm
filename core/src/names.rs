@@ -46,7 +46,7 @@ pub fn long_path(p: &Path) -> PathBuf {
     p.to_path_buf()
 }
 
-/// Ключ естественной сортировки, как в скриптах: числа дополняются нулями до 12 знаков.
+/// Ключ естественной сортировки: числа дополняются нулями до 12 знаков.
 pub fn natural_key(text: &str) -> String {
     let low = text.to_lowercase();
     let mut out = String::with_capacity(low.len() + 8);

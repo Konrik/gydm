@@ -113,5 +113,4 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) на каждый pu
 
 </details>
 
-Логика скачивания повторяет рабочие PowerShell-скрипты автора из [`reference/`](reference/).
 Шрифт Inter встроен по лицензии SIL OFL 1.1 ([`app/ui/fonts/LICENSE-Inter.txt`](app/ui/fonts/LICENSE-Inter.txt)).

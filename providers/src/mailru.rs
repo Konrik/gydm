@@ -1,4 +1,4 @@
-//! Облако Mail.ru — перенос из `reference/mailru_loader.bat`.
+//! Облако Mail.ru.
 //!
 //! Список: сначала `api/v4/public/list`, при неудаче — `api/v2/folder`; ответ бывает
 //! внутри `body`, папка узнаётся по `type`/`kind` или по полю `count`. Страницы по 500.

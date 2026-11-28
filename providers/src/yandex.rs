@@ -1,4 +1,4 @@
-//! Яндекс Диск — перенос из `reference/yandex_loader.bat`.
+//! Яндекс Диск.
 //!
 //! Список: `v1/disk/public/resources?public_key=…&path=…&limit=200&offset=…`, файлы в
 //! `_embedded.items`, всего — `_embedded.total`. Прямая ссылка: `…/resources/download`
