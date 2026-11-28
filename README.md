@@ -1,12 +1,23 @@
-# GYDM
+<p align="center">
+  <img src="docs/cover.svg" alt="GYDM — загрузчик по публичным ссылкам Google Drive, Яндекс Диска, Dropbox и Облака Mail.ru" width="100%">
+</p>
 
-[![Rust](https://img.shields.io/badge/Rust-1.88+-orange?logo=rust)](https://www.rust-lang.org)
-[![Slint](https://img.shields.io/badge/UI-Slint-2379f4)](https://slint.dev)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
-[![Выпуск](https://img.shields.io/github/v/release/Konrik/gydm?label=выпуск)](https://github.com/Konrik/gydm/releases/latest)
+<p align="center">
+  <a href="https://github.com/Konrik/gydm/releases/latest"><img src="https://img.shields.io/github/v/release/Konrik/gydm?label=выпуск" alt="Последний выпуск"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.88+-orange?logo=rust" alt="Rust 1.88+"></a>
+  <a href="https://slint.dev"><img src="https://img.shields.io/badge/UI-Slint-2379f4" alt="Slint"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10/11">
+</p>
+
+# GYDM
 
 Загрузчик файлов и папок по публичным ссылкам **G**oogle Drive, **Y**andex (Яндекс Диск), **D**ropbox и Облака **M**ail.ru.
 Программа для Windows, написана на Rust, интерфейс на Slint.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot-light.png" alt="Окно GYDM: очередь ссылок слева, справа — файлы загрузки с прогрессом">
+</picture>
 
 ## Скачать
 

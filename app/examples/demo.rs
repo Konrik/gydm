@@ -119,7 +119,8 @@ fn f(name: &str, size: u64) -> RemoteNode {
 fn main() {
     let tmp = std::env::temp_dir().join(format!("gydm-demo-{}", std::process::id()));
     let paths = Paths::new(tmp.join("data"));
-    let dl = tmp.join("Загрузки");
+    // GYDM_DEMO_DL — своя папка загрузок (для скриншотов README)
+    let dl = std::env::var("GYDM_DEMO_DL").map(std::path::PathBuf::from).unwrap_or_else(|_| tmp.join("Загрузки"));
     std::fs::create_dir_all(&dl).unwrap();
     let mut st = Settings::load(&paths.settings);
     st.download_dir = dl.clone();
@@ -138,7 +139,7 @@ fn main() {
     std::mem::forget(rt);
 
     let mail = Tree {
-        name: "+".into(),
+        name: "Интервью_съёмка".into(),
         single_file: false,
         items: vec![
             RemoteNode::dir(
@@ -233,8 +234,8 @@ impl RunOptionsBuilder {
                     slint::Timer::single_shot(Duration::from_millis(300), move || {
                         let ui = w.upgrade().unwrap();
                         ui.invoke_new_download();
-                        ui.set_new_link("https://cloud.mail.ru/public/EZed/BJ9WHP2LU".into());
-                        ui.invoke_new_link_edited("https://cloud.mail.ru/public/EZed/BJ9WHP2LU".into());
+                        ui.set_new_link("https://cloud.mail.ru/public/Demo/Interview".into());
+                        ui.invoke_new_link_edited("https://cloud.mail.ru/public/Demo/Interview".into());
                         ui.invoke_new_open();
                     });
                     let w = ui.as_weak();
@@ -266,7 +267,7 @@ impl RunOptionsBuilder {
                 for (url, now) in [
                     ("https://disk.yandex.ru/d/sound", false),
                     ("https://drive.google.com/drive/folders/music", false),
-                    ("https://cloud.mail.ru/public/EZed/BJ9WHP2LU", false),
+                    ("https://cloud.mail.ru/public/Demo/Interview", false),
                     ("https://www.dropbox.com/scl/fo/grafika", false),
                     ("https://disk.yandex.ru/d/day2", false),
                 ] {

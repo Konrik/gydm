@@ -42,3 +42,4 @@
 - Переносимая сборка из Linux: `cargo build --release -p gydm --target x86_64-pc-windows-gnu` (нужен mingw-w64)
 - Проверка обновлений без выпуска: `GYDM_PRETEND_VERSION=0.0.1` (притвориться старой), `GYDM_UPDATE_API=<адрес>` (свой сервер)
 - Скриншоты демо в Linux: Xvfb + `SLINT_BACKEND=winit-software`, `GYDM_DEMO_SCENE=settings|new|empty`, `GYDM_DEMO_TOGGLE=1`
+- Картинки README — в `docs/`: `cover.svg` (логотипы из `app/ui/logos`), `screenshot-light/dark.png` — демо в 2x (`SLINT_SCALE_FACTOR=2`, `GYDM_DEMO_DL=<папка>`)
