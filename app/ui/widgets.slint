@@ -53,6 +53,8 @@ export component ProviderBadge inherits Rectangle {
     height: size;
     border-radius: size * 0.25;
     background: has-logo ? transparent : badge.bg;
+    // у логотипа Яндекса квадратный фон — скругляем углы, как у остальных значков
+    clip: true;
     if has-logo: Image {
         width: root.size;
         height: root.size;
