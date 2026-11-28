@@ -4,6 +4,7 @@
 pub mod api;
 pub mod download;
 pub mod limiter;
+pub mod segments;
 pub mod unzip;
 pub mod worker;
 
@@ -28,6 +29,7 @@ use crate::tree::JobTree;
 
 pub use api::*;
 use download::{Outcome, Shared, Target, bytes_on_disk, part_path};
+use segments::map_path;
 use worker::{WorkerCtx, WorkerResult};
 
 /// Тайминги; в тестах их уменьшают.
@@ -111,6 +113,7 @@ impl EngineBuilder {
         let http = self.http.unwrap_or_else(|| crate::http::client(&self.settings));
         let shared = Arc::new(Shared::default());
         shared.limiter.set_rate(self.settings.speed_limit_kb * 1024);
+        shared.set_threads(self.settings.threads_per_file);
         let engine = Engine {
             providers: self.providers,
             http,
@@ -154,6 +157,7 @@ enum Internal {
 struct Worker {
     cancel: CancellationToken,
     progress: Arc<AtomicU64>,
+    started: Instant,
 }
 
 struct Job {
@@ -168,11 +172,14 @@ struct Job {
     net_since: Arc<Mutex<Option<Instant>>>,
     start_after_listing: Option<StartOpts>,
     delete_files: bool,
+    /// Время скачивания с долями секунды.
+    spent: f64,
 }
 
 impl Job {
     fn new(meta: JobMeta, tree: Option<JobTree>) -> Self {
         Job {
+            spent: meta.spent_secs as f64,
             meta,
             tree,
             cancel: CancellationToken::new(),
@@ -229,6 +236,7 @@ impl Job {
             created: self.meta.created,
             finished: self.meta.finished,
             retry_at: self.meta.retry_at,
+            spent_secs: self.meta.spent_secs,
         };
         if let Some(t) = &self.tree {
             let tot = t.totals();
@@ -515,6 +523,7 @@ impl Engine {
                     self.http = crate::http::client(&s);
                 }
                 self.shared.limiter.set_rate(s.speed_limit_kb * 1024);
+                self.shared.set_threads(s.threads_per_file);
                 self.settings = *s;
             }
             Command::Shutdown => {}
@@ -540,6 +549,7 @@ impl Engine {
             finished: None,
             error: None,
             retry_at: None,
+            spent_secs: 0,
         };
         if let Some(o) = &start {
             meta.dest = o.dest.clone();
@@ -817,6 +827,7 @@ impl Engine {
                 for _ in 0..5 {
                     let a = std::fs::remove_file(crate::names::long_path(&p));
                     let b = std::fs::remove_file(crate::names::long_path(&part_path(&p)));
+                    let _ = std::fs::remove_file(crate::names::long_path(&map_path(&part_path(&p))));
                     let busy =
                         |r: &std::io::Result<()>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
                     if !busy(&a) && !busy(&b) {
@@ -1061,6 +1072,27 @@ impl Engine {
         let max_jobs = self.settings.jobs_at_once.clamp(1, 4) as usize;
         let max_files = self.settings.files_at_once.clamp(1, 4) as usize;
         let mut running = self.jobs.iter().filter(|j| j.meta.state == JobState::Running).count();
+        // настройки уменьшили прямо во время скачивания: лишние загрузки — обратно в очередь
+        if running > max_jobs {
+            let mut extra = running - max_jobs;
+            for i in (0..self.jobs.len()).rev() {
+                if extra == 0 {
+                    break;
+                }
+                if self.jobs[i].meta.state == JobState::Running {
+                    let job = &mut self.jobs[i];
+                    job.stop_workers();
+                    job.meta.state = JobState::Queued;
+                    job.speed = 0.0;
+                    extra -= 1;
+                    running -= 1;
+                    let id = job.meta.id;
+                    self.save_meta(&self.jobs[i].meta);
+                    self.log(Some(id), LogLevel::Info, "Ссылок одновременно стало меньше — эта подождёт в очереди.");
+                    self.emit_job(i);
+                }
+            }
+        }
         for i in 0..self.jobs.len() {
             if running >= max_jobs {
                 break;
@@ -1079,6 +1111,19 @@ impl Engine {
         for i in 0..self.jobs.len() {
             if self.jobs[i].meta.state != JobState::Running {
                 continue;
+            }
+            // файлов одновременно стало меньше — останавливаем самые новые, они вернутся в очередь
+            let mut live: Vec<(Instant, NodeId)> = self.jobs[i]
+                .workers
+                .iter()
+                .filter(|(_, w)| !w.cancel.is_cancelled())
+                .map(|(id, w)| (w.started, *id))
+                .collect();
+            if live.len() > max_files {
+                live.sort();
+                for (_, id) in &live[max_files..] {
+                    self.jobs[i].workers[id].cancel.cancel();
+                }
             }
             while self.jobs[i].workers.len() < max_files {
                 let Some(next) = self.jobs[i].tree.as_ref().and_then(|t| t.next_queued()) else { break };
@@ -1119,10 +1164,11 @@ impl Engine {
             conflict,
             first_time,
             verify,
+            single_stream: false,
         };
         let remote = RemoteFile { name: n.name.clone(), remote: n.remote.clone(), size: n.size };
         let progress = Arc::new(AtomicU64::new(n.done));
-        job.workers.insert(node, Worker { cancel, progress: progress.clone() });
+        job.workers.insert(node, Worker { cancel, progress: progress.clone(), started: Instant::now() });
         let tx = self.tx_int.clone();
         let tx_log = self.tx_int.clone();
         let w = WorkerCtx {
@@ -1195,6 +1241,8 @@ impl Engine {
             if job.meta.state != JobState::Running {
                 continue;
             }
+            job.spent += dt;
+            job.meta.spent_secs = job.spent as u64;
             let r = job.received.load(Ordering::Relaxed);
             let inst = r.saturating_sub(job.last_received) as f64 / dt;
             job.last_received = r;

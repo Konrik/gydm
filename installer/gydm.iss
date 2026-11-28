@@ -1,8 +1,8 @@
 ; Установщик gydm (Inno Setup 6). Собирается в CI:
-;   ISCC.exe /DAppVersion=0.1.0 /DSourceDir=<корень репозитория> installer\gydm.iss
+;   ISCC.exe /DAppVersion=0.2.0 /DSourceDir=<корень репозитория> installer\gydm.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 #ifndef SourceDir
   #define SourceDir ".."
@@ -10,13 +10,23 @@
 
 [Setup]
 AppId={{6B1F8C4E-3D7A-4E59-9C2B-7A1D5E8F0C31}
-AppName=gydm
-AppVerName=gydm {#AppVersion}
+AppName=GYDM
+AppVerName=GYDM {#AppVersion}
 AppVersion={#AppVersion}
-AppPublisher=gydm
+AppPublisher=GYDM
+VersionInfoVersion={#AppVersion}
+; установка поверх старой версии: та же папка, без лишних вопросов
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
+DisableDirPage=auto
+DisableReadyPage=yes
+; запущенный gydm.exe закрывается сам (очередь сохранена и продолжится)
+CloseApplications=force
+CloseApplicationsFilter=gydm.exe
+RestartApplications=no
 VersionInfoDescription=Загрузчик по публичным ссылкам Google Drive, Яндекс Диска, Dropbox и Облака Mail.ru
 DefaultDirName={autopf}\gydm
-DefaultGroupName=gydm
+DefaultGroupName=GYDM
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -42,11 +52,29 @@ Source: "{#SourceDir}\target\release\gydm.exe"; DestDir: "{app}"; Flags: ignorev
 Source: "{#SourceDir}\app\ui\fonts\LICENSE-Inter.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Загрузчик (gydm)"; Filename: "{app}\gydm.exe"
-Name: "{autodesktop}\Загрузчик (gydm)"; Filename: "{app}\gydm.exe"; Tasks: desktopicon
+Name: "{autoprograms}\GYDM — загрузчик"; Filename: "{app}\gydm.exe"; AppUserModelID: "GYDM.Downloader"
+Name: "{autodesktop}\GYDM — загрузчик"; Filename: "{app}\gydm.exe"; AppUserModelID: "GYDM.Downloader"; Tasks: desktopicon
+
+[InstallDelete]
+; ярлыки прошлых версий с другим именем
+Type: files; Name: "{autoprograms}\Загрузчик (gydm).lnk"
+Type: files; Name: "{autodesktop}\Загрузчик (gydm).lnk"
+
+[Registry]
+; при удалении убрать запуск вместе с Windows (включается в настройках программы)
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "GYDM"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\GYDM.Downloader"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
-Filename: "{app}\gydm.exe"; Description: "Запустить Загрузчик"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\gydm.exe"; Description: "Запустить GYDM"; Flags: nowait postinstall skipifsilent
+; обновление из программы (тихая установка с /UPDATE=1) — открыть программу снова
+Filename: "{app}\gydm.exe"; Flags: nowait; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
 
 ; Очередь и настройки в %APPDATA%\Загрузчик при удалении не трогаем:
 ; после переустановки недокачанное продолжится.

@@ -183,12 +183,21 @@ export component Sidebar inherits Rectangle {
                     height: 18px;
                 }
             }
-            Text {
-                text: "Загрузчик";
-                font-weight: 600;
-                font-size: Ui.font-l;
-                color: Ui.text;
-                vertical-alignment: center;
+            VerticalLayout {
+                alignment: center;
+                spacing: 0px;
+                Text {
+                    text: "GYDM";
+                    font-weight: 700;
+                    font-size: Ui.font-l;
+                    letter-spacing: 1px;
+                    color: Ui.text;
+                }
+                Text {
+                    text: "загрузчик";
+                    font-size: Ui.font-xs;
+                    color: Ui.muted;
+                }
             }
         }
 

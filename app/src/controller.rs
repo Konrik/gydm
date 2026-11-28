@@ -12,13 +12,14 @@ use gydm_core::engine::{Command, EngineHandle, Event, JobSummary, LogEntry, LogL
 use gydm_core::provider::{detect, split_links};
 use gydm_core::settings::{Paths, Settings, Theme};
 use gydm_core::tree::JobTree;
+use gydm_core::update::{self, InstallKind, Release};
 use gydm_core::{ConflictMode, FileStatus, JobId, JobState, NodeId, Provider, ProviderId, fmt};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::accounts::{Accounts, Keys};
 use crate::view::{self, TreeView};
-use crate::{Account, DoneItem, JobItem, LogLine, MainWindow, Row, SettingsData, SettingsWindow};
+use crate::{Account, DoneItem, JobItem, LogLine, MainWindow, Row, SettingsData, SettingsWindow, UpdateWindow};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
@@ -41,6 +42,29 @@ pub enum UiMsg {
     AccountDone(ProviderId, Result<(), String>),
     AccountGone(ProviderId),
     Folder(Option<PathBuf>, bool /* для настроек */),
+    UpdateChecked { manual: bool, result: Result<Release, String> },
+    UpdateProgress(u64, Option<u64>),
+    UpdateDownloaded(Result<PathBuf, String>),
+}
+
+/// Что сделать после закрытия окна (когда движок уже остановился).
+#[derive(Debug, Clone)]
+pub enum ExitAction {
+    /// Запустить установщик обновления поверх; `relaunch` — потом открыть программу.
+    Installer { path: PathBuf, relaunch: bool },
+    /// Переносимая версия: заменить gydm.exe из архива.
+    Portable { zip: PathBuf, relaunch: bool },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Upd {
+    Idle,
+    Checking,
+    /// Скачиваем файл обновления.
+    Downloading,
+    /// Скачано, ждёт установки.
+    Ready(PathBuf),
+    Failed,
 }
 
 #[derive(Default)]
@@ -95,6 +119,20 @@ pub struct Controller {
     taskbar: Option<crate::taskbar::Taskbar>,
     pub close_now: bool,
     dirty: Dirty,
+
+    /// Что отмечено в движке (для загрузок, где галочки ещё не подтвердили).
+    confirmed: HashMap<JobId, HashSet<NodeId>>,
+    /// Загрузки, где галочки поменяли, но не нажали «Скачать отмеченные».
+    drafts: HashSet<JobId>,
+
+    upd: Upd,
+    release: Option<Release>,
+    update_window: Option<UpdateWindow>,
+    /// Окно обновления закрыли «Позже» после скачивания — ставим при выходе.
+    install_on_exit: bool,
+    update_status: String,
+    pub on_exit: Option<ExitAction>,
+    me: std::rc::Weak<RefCell<Controller>>,
 }
 
 pub type Shared = Rc<RefCell<Controller>>;
@@ -151,8 +189,18 @@ impl Controller {
             taskbar: None,
             close_now: false,
             dirty: Dirty { sidebar: true, job: true, ..Default::default() },
+            confirmed: HashMap::new(),
+            drafts: HashSet::new(),
+            upd: Upd::Idle,
+            release: None,
+            update_window: None,
+            install_on_exit: false,
+            update_status: String::new(),
+            on_exit: None,
+            me: std::rc::Weak::new(),
         };
         let c = Rc::new(RefCell::new(c));
+        c.borrow_mut().me = Rc::downgrade(&c);
         c.borrow_mut().apply_theme();
         c.borrow_mut().refresh_accounts();
         c
@@ -180,6 +228,7 @@ impl Controller {
         while let Ok(m) = self.ui_rx.try_recv() {
             self.on_msg(m);
         }
+        self.maybe_auto_install();
         if self.toast_until.is_some_and(|t| t <= Instant::now()) {
             self.toast_until = None;
             self.ui().set_toast(SharedString::default());
@@ -196,6 +245,8 @@ impl Controller {
                 self.trees.remove(&id);
                 self.progress.remove(&id);
                 self.logs.remove(&id);
+                self.confirmed.remove(&id);
+                self.drafts.remove(&id);
                 if self.new_job == Some(id) {
                     self.new_job = None;
                     if self.view == View::New {
@@ -213,7 +264,10 @@ impl Controller {
                 self.dirty.sidebar = true;
             }
             Event::TreeReady { job, tree } => {
-                let tree = *tree;
+                let mut tree = *tree;
+                tree.lock_finished = self.jobs.get(&job).is_some_and(|j| started(j.state));
+                self.confirmed.insert(job, tree.selection().into_iter().collect());
+                self.drafts.remove(&job);
                 self.expanded.entry(job).or_insert_with(|| {
                     // как в скриптах: раскрыты папки верхнего уровня
                     tree.children(None).filter(|n| n.is_dir).map(|n| n.id).collect()
@@ -235,10 +289,20 @@ impl Controller {
             Event::Files { job, files } => {
                 if let Some(t) = self.trees.get_mut(&job) {
                     let prog = self.progress.entry(job).or_default();
+                    let draft = self.drafts.contains(&job);
+                    let conf = self.confirmed.entry(job).or_default();
                     for f in files {
+                        if f.selected {
+                            conf.insert(f.node);
+                        } else {
+                            conf.remove(&f.node);
+                        }
                         if let Some(n) = t.get_mut(f.node) {
                             n.status = f.status;
-                            n.selected = f.selected;
+                            // свои неподтверждённые галочки не затираем
+                            if !draft {
+                                n.selected = f.selected;
+                            }
                             n.done = f.done;
                             n.error = f.error;
                         }
@@ -320,7 +384,11 @@ impl Controller {
                     } else {
                         format!("«{name}»: не скачалось файлов: {failed}. Откройте загрузку, чтобы повторить.")
                     };
-                    crate::platform::notify(if ok { "Готово! Всё скачано." } else { "Готово с ошибками" }, &body);
+                    crate::platform::notify(
+                        if ok { "Готово! Всё скачано." } else { "Готово с ошибками" },
+                        &format!("{body}\nНажмите, чтобы открыть папку."),
+                        Some(&dir),
+                    );
                 }
                 if self.current == Some(job) {
                     self.dirty.job = true;
@@ -344,6 +412,9 @@ impl Controller {
         let prev_state = self.jobs.get(&id).map(|p| p.state);
         let state = s.state;
         self.jobs.insert(id, s);
+        if let Some(t) = self.trees.get_mut(&id) {
+            t.lock_finished = started(state);
+        }
         self.dirty.sidebar = true;
 
         if is_new && self.awaiting_new > 0 && state == JobState::Reading {
@@ -431,6 +502,21 @@ impl Controller {
                 }
             }
             UiMsg::Folder(None, _) => {}
+            UiMsg::UpdateChecked { manual, result } => self.update_checked(manual, result),
+            UiMsg::UpdateProgress(got, total) => {
+                if let Some(w) = &self.update_window {
+                    let pct = total.map(|t| got as f32 * 100.0 / t.max(1) as f32).unwrap_or(0.0);
+                    w.set_pct(pct);
+                    w.set_status(
+                        match total {
+                            Some(t) => format!("Скачиваю обновление: {} из {}", fmt::size(got), fmt::size(t)),
+                            None => format!("Скачиваю обновление: {}", fmt::size(got)),
+                        }
+                        .into(),
+                    );
+                }
+            }
+            UiMsg::UpdateDownloaded(r) => self.update_downloaded(r),
         }
     }
 
@@ -594,10 +680,10 @@ impl Controller {
         let running: Vec<&JobSummary> = self.jobs.values().filter(|j| j.state == JobState::Running).collect();
         let (d, t) = running.iter().fold((0u64, 0u64), |a, j| (a.0 + j.done, a.1 + j.total));
         let title = if running.is_empty() {
-            "Загрузчик".to_string()
+            "GYDM — Загрузчик".to_string()
         } else {
             let p = if t == 0 { 0.0 } else { d as f64 * 100.0 / t as f64 };
-            format!("{:.0}% — Загрузчик", p.floor())
+            format!("{:.0}% — GYDM", p.floor())
         };
         let ui = self.ui();
         ui.set_window_title(title.into());
@@ -627,6 +713,9 @@ impl Controller {
         ui.set_job_stats(ModelRc::new(VecModel::from(view::stats(s))));
         ui.set_job_pct(view::job_pct(s));
         ui.set_files_count(s.all_files as i32);
+        let (pending, add) = self.pending_text(id);
+        ui.set_sel_pending(pending.into());
+        ui.set_sel_pending_add(add);
         if self.view == View::New {
             let t = self.trees.get(&id);
             let tot = t.map(|t| t.totals()).unwrap_or_default();
@@ -654,6 +743,7 @@ impl Controller {
             progress: self.progress.get(&job).unwrap_or(no_prog),
             state: s.map(|s| s.state).unwrap_or(JobState::Picking),
             speed: s.map(|s| s.speed).unwrap_or(0.0),
+            confirmed: if self.drafts.contains(&job) { self.confirmed.get(&job) } else { None },
         }
     }
 
@@ -769,6 +859,12 @@ impl Controller {
         };
         let ui = self.ui();
         ui.set_dark(dark);
+        if let Some(w) = &self.settings_window {
+            w.set_dark(dark);
+        }
+        if let Some(w) = &self.update_window {
+            w.set_dark(dark);
+        }
         ui.set_services(ModelRc::new(VecModel::from(view::services(None))));
         self.update_speed_text();
     }
@@ -848,7 +944,7 @@ impl Controller {
         ui.set_services(ModelRc::new(VecModel::from(view::services(on))));
         let det = match (links.len(), found.len()) {
             (0, _) => String::new(),
-            (1, 1) => format!("Это {}", found[0].title()),
+            (1, 1) => String::new(),
             (1, 0) => "Сервис не распознан".into(),
             (n, f) => format!("Ссылок: {n}, распознано: {f}"),
         };
@@ -1005,13 +1101,90 @@ impl Controller {
         Some((job, t))
     }
 
+    /// Галочки поменялись. При выборе файлов новой загрузки — сразу в движок; у начатой
+    /// загрузки — ждём кнопку «Скачать отмеченные», чтобы ничего не начало качаться само.
     fn push_selection(&mut self) {
+        let staged = self.view == View::Job;
         if let Some((job, t)) = self.mirror() {
             let sel = t.selection();
-            self.send(Command::SetSelection { job, selected: sel });
+            if staged {
+                let same =
+                    self.confirmed.get(&job).is_some_and(|c| c.len() == sel.len() && sel.iter().all(|n| c.contains(n)));
+                if same {
+                    self.drafts.remove(&job);
+                } else {
+                    self.drafts.insert(job);
+                }
+            } else {
+                self.send(Command::SetSelection { job, selected: sel });
+            }
         }
         self.dirty.rows = true;
         self.dirty.job = true;
+    }
+
+    /// «Скачать отмеченные» / «Применить».
+    pub fn apply_selection(&mut self) {
+        let Some(job) = self.current else { return };
+        let Some(t) = self.trees.get(&job) else { return };
+        let sel = t.selection();
+        self.confirmed.insert(job, sel.iter().copied().collect());
+        self.drafts.remove(&job);
+        self.send(Command::SetSelection { job, selected: sel });
+        // загрузка на паузе — отмеченное тоже надо продолжить
+        if self.jobs.get(&job).is_some_and(|j| j.state == JobState::Paused) {
+            self.send(Command::Resume { job });
+        }
+        self.dirty.rows = true;
+        self.dirty.job = true;
+    }
+
+    /// «Сбросить»: вернуть галочки, как в движке.
+    pub fn reset_selection(&mut self) {
+        let Some(job) = self.current else { return };
+        let conf = self.confirmed.get(&job).cloned().unwrap_or_default();
+        if let Some(t) = self.trees.get_mut(&job) {
+            for n in t.nodes.iter_mut().filter(|n| n.is_file()) {
+                n.selected = conf.contains(&n.id);
+            }
+        }
+        self.drafts.remove(&job);
+        self.dirty.rows = true;
+        self.dirty.job = true;
+    }
+
+    /// Строка над деревом: что изменится после подтверждения.
+    fn pending_text(&self, job: JobId) -> (String, bool) {
+        if self.view != View::Job || !self.drafts.contains(&job) {
+            return (String::new(), false);
+        }
+        let (Some(t), Some(conf)) = (self.trees.get(&job), self.confirmed.get(&job)) else {
+            return (String::new(), false);
+        };
+        let (mut add, mut add_bytes, mut del) = (0usize, 0u64, 0usize);
+        for n in t.files() {
+            let was = conf.contains(&n.id);
+            if n.selected && !was && !n.status.is_finished() {
+                add += 1;
+                add_bytes += n.size.unwrap_or(0).saturating_sub(n.done);
+            } else if !n.selected && was && !n.status.is_finished() {
+                del += 1;
+            }
+        }
+        let mut parts = Vec::new();
+        if add > 0 {
+            parts.push(format!("Отмечено ещё {} ({})", fmt::files(add), fmt::size(add_bytes)));
+        }
+        if del > 0 {
+            parts.push(format!("снято {}", fmt::files(del)));
+        }
+        if parts.is_empty() {
+            return (String::new(), false);
+        }
+        let s = parts.join(", ");
+        let mut ch = s.chars();
+        let s = ch.next().map(|c| c.to_uppercase().collect::<String>() + ch.as_str()).unwrap_or_default();
+        (s, add > 0)
     }
 
     pub fn toggle_row(&mut self, i: usize, shift: bool) {
@@ -1318,10 +1491,22 @@ impl Controller {
             return;
         }
         let Ok(w) = SettingsWindow::new() else { return };
+        let weak = Rc::downgrade(this);
         w.set_data(settings_data(&c.settings));
         w.set_data_dir(c.paths.dir.display().to_string().into());
         w.set_font(crate::platform::ui_font().into());
-        let weak = Rc::downgrade(this);
+        w.set_dark(c.ui().get_dark());
+        w.set_version(update::current_version().into());
+        w.set_update_status(c.update_status.clone().into());
+        w.set_update_busy(c.upd == Upd::Checking);
+        w.on_check_update({
+            let weak = weak.clone();
+            move || {
+                if let Some(c) = weak.upgrade() {
+                    c.borrow_mut().check_update(true);
+                }
+            }
+        });
         w.on_save({
             let weak = weak.clone();
             move |d| {
@@ -1367,6 +1552,11 @@ impl Controller {
         s.conflict = ConflictMode::ALL.get(d.conflict as usize).copied().unwrap_or_default();
         s.files_at_once = d.files_at_once.clamp(1, 4) as u32;
         s.jobs_at_once = d.jobs_at_once.clamp(1, 4) as u32;
+        s.threads_per_file = d.threads_per_file.clamp(1, 16) as u32;
+        let autostart_changed = s.autostart != d.autostart;
+        s.autostart = d.autostart;
+        s.update_check = d.update_check;
+        s.update_auto = d.update_auto && d.update_check;
         let mb: f64 = d.speed_limit_mb.trim().replace(',', ".").parse().unwrap_or(0.0);
         s.speed_limit_kb = (mb.max(0.0) * 1024.0).round() as u64;
         s.resume_on_start = d.resume_on_start;
@@ -1385,12 +1575,300 @@ impl Controller {
         s.google_client_secret = d.google_client_secret.trim().to_string();
         s.dropbox_app_key = d.dropbox_app_key.trim().to_string();
         self.accounts.set_keys(Keys::from_settings(&self.settings));
+        if autostart_changed && let Err(e) = crate::platform::set_autostart(self.settings.autostart) {
+            self.info("Автозапуск", &format!("Не получилось изменить запуск вместе с Windows: {e}"));
+        }
         self.save_settings();
         self.apply_theme();
         if let Some(w) = self.settings_window.take() {
             let _ = w.hide();
         }
         self.toast("Настройки сохранены.");
+    }
+
+    // ---------------- обновления ----------------
+
+    fn set_update_status(&mut self, text: String) {
+        self.update_status = text;
+        if let Some(w) = &self.settings_window {
+            w.set_update_status(self.update_status.clone().into());
+            w.set_update_busy(self.upd == Upd::Checking);
+        }
+    }
+
+    /// Проверить, нет ли новой версии. `manual` — нажали «Проверить сейчас».
+    pub fn check_update(&mut self, manual: bool) {
+        if matches!(self.upd, Upd::Checking | Upd::Downloading) {
+            return;
+        }
+        if let Upd::Ready(_) = self.upd {
+            self.show_update_window();
+            return;
+        }
+        self.upd = Upd::Checking;
+        if manual {
+            self.set_update_status("Проверяю…".into());
+        }
+        let http = gydm_core::http::client(&self.settings);
+        let tx = self.ui_tx.clone();
+        let ui = self.ui.clone();
+        let api = std::env::var("GYDM_UPDATE_API").unwrap_or_else(|_| update::API.to_string());
+        self.rt.spawn(async move {
+            let result = update::latest(&http, &api).await.map_err(|e| e.to_string());
+            let _ = tx.send(UiMsg::UpdateChecked { manual, result });
+            let _ = ui.upgrade_in_event_loop(|_| {});
+        });
+    }
+
+    fn update_checked(&mut self, manual: bool, result: Result<Release, String>) {
+        self.upd = Upd::Idle;
+        let cur = update::current_version();
+        match result {
+            Ok(r) if update::is_newer(&r.version, &cur) => {
+                tracing::info!("вышла версия {} (сейчас {cur})", r.version);
+                self.set_update_status(format!("Вышла версия {}.", r.version));
+                if !manual && r.version == self.settings.update_skip {
+                    tracing::info!("версию {} попросили пропустить", r.version);
+                    return;
+                }
+                self.release = Some(r);
+                self.show_update_window();
+                if self.settings.update_auto && !manual {
+                    self.update_now();
+                }
+            }
+            Ok(r) => {
+                tracing::info!("обновлений нет: на сайте {}, сейчас {cur}", r.version);
+                self.set_update_status(format!("Стоит последняя версия ({cur})."));
+            }
+            Err(e) => {
+                tracing::warn!("обновления не проверились: {e}");
+                self.set_update_status(if manual {
+                    format!("Не получилось проверить: {e}")
+                } else {
+                    String::new()
+                });
+            }
+        }
+    }
+
+    fn show_update_window(&mut self) {
+        let Some(r) = self.release.clone() else { return };
+        if let Some(w) = &self.update_window {
+            let _ = w.show();
+            return;
+        }
+        let Ok(w) = UpdateWindow::new() else { return };
+        w.set_font(crate::platform::ui_font().into());
+        w.set_dark(self.ui().get_dark());
+        w.set_version(r.version.clone().into());
+        w.set_current(update::current_version().into());
+        w.set_notes(r.notes.clone().into());
+        w.set_stage(match &self.upd {
+            Upd::Downloading => 1,
+            Upd::Ready(_) => 2,
+            Upd::Failed => 3,
+            _ => 0,
+        });
+        let weak = self.self_weak();
+        w.on_update_now({
+            let weak = weak.clone();
+            move || {
+                if let Some(c) = weak.upgrade() {
+                    c.borrow_mut().update_now();
+                }
+            }
+        });
+        w.on_later({
+            let weak = weak.clone();
+            move || {
+                if let Some(c) = weak.upgrade() {
+                    c.borrow_mut().update_later();
+                }
+            }
+        });
+        w.on_skip({
+            let weak = weak.clone();
+            move || {
+                if let Some(c) = weak.upgrade() {
+                    let mut c = c.borrow_mut();
+                    if let Some(r) = &c.release {
+                        c.settings.update_skip = r.version.clone();
+                        c.save_settings();
+                    }
+                    c.close_update_window();
+                    c.toast("Эту версию больше не предлагаю. Проверить можно в настройках.");
+                }
+            }
+        });
+        w.on_open_page({
+            let weak = weak.clone();
+            move || {
+                if let Some(c) = weak.upgrade()
+                    && let Some(r) = &c.borrow().release
+                {
+                    crate::platform::open_url(&r.page);
+                }
+            }
+        });
+        let _ = w.show();
+        self.update_window = Some(w);
+    }
+
+    fn close_update_window(&mut self) {
+        if let Some(w) = self.update_window.take() {
+            let _ = w.hide();
+        }
+    }
+
+    fn update_later(&mut self) {
+        if let Upd::Ready(_) = self.upd {
+            self.install_on_exit = true;
+            self.toast("Обновление поставится, когда закроете программу.");
+        }
+        self.close_update_window();
+    }
+
+    /// «Обновить сейчас» (или «Установить сейчас», если уже скачано).
+    pub fn update_now(&mut self) {
+        match &self.upd {
+            Upd::Ready(p) => {
+                let p = p.clone();
+                self.install(p, true);
+                return;
+            }
+            Upd::Downloading | Upd::Checking => return,
+            _ => {}
+        }
+        let Some(r) = self.release.clone() else { return };
+        let exe = std::env::current_exe().unwrap_or_default();
+        let kind = update::install_kind(&exe);
+        let url = match kind {
+            InstallKind::Installed => r.setup_url.clone(),
+            InstallKind::Portable => r.portable_url.clone(),
+        };
+        let Some(url) = url else {
+            self.upd = Upd::Failed;
+            if let Some(w) = &self.update_window {
+                w.set_stage(3);
+                w.set_status("В выпуске нет нужного файла. Скачайте обновление со страницы выпуска.".into());
+            }
+            return;
+        };
+        let name = url.rsplit('/').next().unwrap_or("update.bin").to_string();
+        let dest = self.paths.dir.join("updates").join(name);
+        self.upd = Upd::Downloading;
+        if let Some(w) = &self.update_window {
+            w.set_stage(1);
+            w.set_pct(0.0);
+            w.set_status("Скачиваю обновление…".into());
+        }
+        let http = gydm_core::http::client(&self.settings);
+        let tx = self.ui_tx.clone();
+        let ui = self.ui.clone();
+        self.rt.spawn(async move {
+            let tx2 = tx.clone();
+            let ui2 = ui.clone();
+            let mut last = Instant::now();
+            let r = update::download(&http, &url, &dest, move |got, total| {
+                if last.elapsed() >= Duration::from_millis(200) {
+                    last = Instant::now();
+                    let _ = tx2.send(UiMsg::UpdateProgress(got, total));
+                    let _ = ui2.upgrade_in_event_loop(|_| {});
+                }
+            })
+            .await
+            .map(|_| dest)
+            .map_err(|e| e.to_string());
+            let _ = tx.send(UiMsg::UpdateDownloaded(r));
+            let _ = ui.upgrade_in_event_loop(|_| {});
+        });
+    }
+
+    fn update_downloaded(&mut self, r: Result<PathBuf, String>) {
+        match r {
+            Ok(p) => {
+                tracing::info!("обновление скачано: {}", p.display());
+                self.upd = Upd::Ready(p.clone());
+                let busy = self.busy();
+                if let Some(w) = &self.update_window {
+                    w.set_stage(2);
+                    w.set_pct(100.0);
+                    w.set_status(
+                        if busy && self.settings.update_auto {
+                            "Скачано. Поставлю, как только закончится скачивание, — или нажмите «Установить сейчас»."
+                        } else {
+                            "Скачано. Программа закроется, обновится и откроется снова."
+                        }
+                        .into(),
+                    );
+                }
+                if !busy || !self.settings.update_auto {
+                    self.install(p, true);
+                }
+            }
+            Err(e) => {
+                tracing::warn!("обновление не скачалось: {e}");
+                self.upd = Upd::Failed;
+                if let Some(w) = &self.update_window {
+                    w.set_stage(3);
+                    w.set_status(format!("Не получилось скачать обновление: {e}").into());
+                }
+            }
+        }
+    }
+
+    /// Обновление без вопросов: ставим, когда ничего не качается.
+    fn maybe_auto_install(&mut self) {
+        if !self.settings.update_auto || self.close_now {
+            return;
+        }
+        if let Upd::Ready(p) = &self.upd
+            && !self.busy()
+        {
+            let p = p.clone();
+            self.install(p, true);
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.jobs.values().any(|j| matches!(j.state, JobState::Running | JobState::Reading))
+    }
+
+    /// Закрыть программу и поставить обновление (сам запуск — после остановки движка).
+    fn install(&mut self, path: PathBuf, relaunch: bool) {
+        let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+        self.on_exit = Some(if is_zip {
+            ExitAction::Portable { zip: path, relaunch }
+        } else {
+            ExitAction::Installer { path, relaunch }
+        });
+        tracing::info!("закрываюсь для обновления");
+        self.close_now = true;
+        self.close_update_window();
+        let _ = self.ui().hide();
+        let _ = slint::quit_event_loop();
+    }
+
+    /// Окно закрывают обычным способом: отложенное обновление ставим без перезапуска.
+    pub fn exit_action(&mut self) -> Option<ExitAction> {
+        if self.on_exit.is_none()
+            && self.install_on_exit
+            && let Upd::Ready(p) = &self.upd
+        {
+            let p = p.clone();
+            let is_zip = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+            self.on_exit = Some(if is_zip {
+                ExitAction::Portable { zip: p, relaunch: false }
+            } else {
+                ExitAction::Installer { path: p, relaunch: false }
+            });
+        }
+        self.on_exit.take()
+    }
+
+    fn self_weak(&self) -> std::rc::Weak<RefCell<Controller>> {
+        self.me.clone()
     }
 
     pub fn is_empty_view(&self) -> bool {
@@ -1428,6 +1906,7 @@ pub fn settings_data(s: &Settings) -> SettingsData {
         conflict: s.conflict.index() as i32,
         files_at_once: s.files_at_once as i32,
         jobs_at_once: s.jobs_at_once as i32,
+        threads_per_file: s.threads_per_file as i32,
         speed_limit_mb: if s.speed_limit_kb == 0 {
             "0".into()
         } else {
@@ -1448,5 +1927,13 @@ pub fn settings_data(s: &Settings) -> SettingsData {
         google_client_id: s.google_client_id.clone().into(),
         google_client_secret: s.google_client_secret.clone().into(),
         dropbox_app_key: s.dropbox_app_key.clone().into(),
+        autostart: s.autostart,
+        update_check: s.update_check,
+        update_auto: s.update_auto,
     }
+}
+
+/// Загрузку уже начали (не выбор файлов и не чтение ссылки).
+fn started(s: JobState) -> bool {
+    !matches!(s, JobState::Picking | JobState::Reading)
 }

@@ -45,6 +45,11 @@ impl Node {
         !self.is_dir
     }
 
+    /// Файл уже скачан (или пропущен по правилу «Пропустить»).
+    pub fn is_finished(&self) -> bool {
+        self.is_file() && self.status.is_finished()
+    }
+
     /// Файл надо скачать: отмечен, можно скачать, ещё не готов.
     pub fn wants_download(&self) -> bool {
         self.is_file() && self.selected && self.skip_reason.is_none() && !self.status.is_finished()
@@ -64,6 +69,9 @@ pub struct JobTree {
     pub single_file: bool,
     pub note: Option<String>,
     pub nodes: Vec<Node>,
+    /// Готовые файлы не трогаются галочками (загрузка уже идёт или закончилась).
+    #[serde(skip)]
+    pub lock_finished: bool,
 }
 
 /// Итоги по отмеченным файлам.
@@ -85,7 +93,13 @@ impl JobTree {
         let mut items: Vec<&RemoteNode> = tree.items.iter().collect();
         sort_items(&mut items);
         push_level(&mut nodes, &items, None, 0);
-        let mut t = JobTree { name: tree.name.clone(), single_file: tree.single_file, note: tree.note.clone(), nodes };
+        let mut t = JobTree {
+            name: tree.name.clone(),
+            single_file: tree.single_file,
+            note: tree.note.clone(),
+            nodes,
+            lock_finished: false,
+        };
         t.recompute_sizes();
         t
     }
@@ -223,6 +237,11 @@ impl JobTree {
 
     // ---------- галочки ----------
 
+    /// Галочку файла можно менять.
+    pub fn editable(&self, n: &Node) -> bool {
+        n.is_file() && n.skip_reason.is_none() && !(self.lock_finished && n.status.is_finished())
+    }
+
     /// Отметить или снять узел вместе со всем содержимым. Возвращает изменённые файлы.
     pub fn set_checked(&mut self, id: NodeId, v: bool) -> Vec<NodeId> {
         let Some(n) = self.get(id) else { return vec![] };
@@ -233,8 +252,8 @@ impl JobTree {
     fn set_range_files(&mut self, range: std::ops::Range<usize>, v: bool) -> Vec<NodeId> {
         let mut changed = Vec::new();
         for i in range {
-            let n = &mut self.nodes[i];
-            if n.is_file() && n.skip_reason.is_none() && n.selected != v {
+            if self.editable(&self.nodes[i]) && self.nodes[i].selected != v {
+                let n = &mut self.nodes[i];
                 n.selected = v;
                 changed.push(n.id);
             }
@@ -248,8 +267,9 @@ impl JobTree {
 
     pub fn invert(&mut self) -> Vec<NodeId> {
         let mut changed = Vec::new();
-        for n in &mut self.nodes {
-            if n.is_file() && n.skip_reason.is_none() {
+        for i in 0..self.nodes.len() {
+            if self.editable(&self.nodes[i]) {
+                let n = &mut self.nodes[i];
                 n.selected = !n.selected;
                 changed.push(n.id);
             }
@@ -290,8 +310,9 @@ impl JobTree {
         let mut changed = Vec::new();
         for i in 0..self.nodes.len() {
             let v = pred(&self.nodes[i]);
+            let editable = self.editable(&self.nodes[i]);
             let n = &mut self.nodes[i];
-            if n.is_file() && n.skip_reason.is_none() && n.selected != v {
+            if editable && n.selected != v {
                 n.selected = v;
                 changed.push(n.id);
             }

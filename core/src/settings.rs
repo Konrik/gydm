@@ -28,6 +28,8 @@ pub struct Settings {
     pub files_at_once: u32,
     /// Ссылок одновременно (1–4).
     pub jobs_at_once: u32,
+    /// Потоков (соединений) на один файл, 1–16. Меняется на лету.
+    pub threads_per_file: u32,
     /// Ограничение скорости, КБ/с; 0 — нет.
     pub speed_limit_kb: u64,
     /// Продолжать незаконченные загрузки после запуска приложения.
@@ -49,6 +51,14 @@ pub struct Settings {
     pub google_client_id: String,
     pub google_client_secret: String,
     pub dropbox_app_key: String,
+    /// Проверять обновления при каждом запуске.
+    pub update_check: bool,
+    /// Скачивать и ставить обновления без вопросов.
+    pub update_auto: bool,
+    /// Версия, которую пользователь попросил не предлагать.
+    pub update_skip: String,
+    /// Запускать вместе с Windows.
+    pub autostart: bool,
 }
 
 impl Default for Settings {
@@ -59,6 +69,7 @@ impl Default for Settings {
             conflict: ConflictMode::Resume,
             files_at_once: 1,
             jobs_at_once: 1,
+            threads_per_file: 4,
             speed_limit_kb: 0,
             resume_on_start: true,
             use_clipboard: true,
@@ -71,6 +82,10 @@ impl Default for Settings {
             google_client_id: String::new(),
             google_client_secret: String::new(),
             dropbox_app_key: String::new(),
+            update_check: true,
+            update_auto: false,
+            update_skip: String::new(),
+            autostart: false,
         }
     }
 }
@@ -81,6 +96,7 @@ impl Settings {
             std::fs::read_to_string(path).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
         s.files_at_once = s.files_at_once.clamp(1, 4);
         s.jobs_at_once = s.jobs_at_once.clamp(1, 4);
+        s.threads_per_file = s.threads_per_file.clamp(1, 16);
         if s.download_dir.as_os_str().is_empty() {
             s.download_dir = default_download_dir();
         }

@@ -8,6 +8,7 @@ export struct SettingsData {
     conflict: int,
     files-at-once: int,
     jobs-at-once: int,
+    threads-per-file: int,
     speed-limit-mb: string,
     resume-on-start: bool,
     use-clipboard: bool,
@@ -21,6 +22,9 @@ export struct SettingsData {
     google-client-id: string,
     google-client-secret: string,
     dropbox-app-key: string,
+    autostart: bool,
+    update-check: bool,
+    update-auto: bool,
 }
 
 component Section inherits VerticalLayout {
@@ -62,12 +66,28 @@ export component SettingsWindow inherits Window {
     in-out property <SettingsData> data;
     in property <string> data-dir;
     in property <string> font: "Inter";
+    in-out property <bool> dark: false;
+    in property <string> version;
+    in property <string> update-status;
+    in property <bool> update-busy: false;
     callback save(SettingsData);
     callback cancel();
     callback browse();
     callback open-data-dir();
+    callback check-update();
 
-    title: "Настройки — Загрузчик";
+    // у каждого окна свои Ui и Palette: тему задаём и здесь
+    changed dark => {
+        Ui.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        Ui.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    title: "Настройки — GYDM";
+    icon: @image-url("icon.png");
     preferred-width: 720px;
     preferred-height: 680px;
     min-width: 560px;
@@ -128,6 +148,17 @@ export component SettingsWindow inherits Window {
                                 Rectangle { horizontal-stretch: 1; }
                             }
                             Field {
+                                label: "Потоков на файл";
+                                hint: "Файл качается частями в несколько соединений. 1 — как в скриптах.";
+                                SpinBox {
+                                    minimum: 1;
+                                    maximum: 16;
+                                    value: root.data.threads-per-file;
+                                    edited(v) => { root.data.threads-per-file = v; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Field {
                                 label: "Ссылок одновременно";
                                 SpinBox {
                                     minimum: 1;
@@ -146,6 +177,12 @@ export component SettingsWindow inherits Window {
                                     text: root.data.speed-limit-mb;
                                     edited(t) => { root.data.speed-limit-mb = t; }
                                 }
+                            }
+                            Text {
+                                text: "Скорость, потоки и число файлов применяются сразу, даже если скачивание уже идёт.";
+                                font-size: Ui.font-s;
+                                color: Ui.muted;
+                                wrap: word-wrap;
                             }
                             CheckBox {
                                 text: "Создавать подпапку с именем ссылки";
@@ -192,6 +229,11 @@ export component SettingsWindow inherits Window {
                                 checked: root.data.prevent-sleep;
                                 toggled => { root.data.prevent-sleep = self.checked; }
                             }
+                            CheckBox {
+                                text: "Запускать вместе с Windows";
+                                checked: root.data.autostart;
+                                toggled => { root.data.autostart = self.checked; }
+                            }
                             Field {
                                 label: "Тема";
                                 ComboBox {
@@ -208,6 +250,43 @@ export component SettingsWindow inherits Window {
                                     horizontal-stretch: 1;
                                     text: root.data.proxy;
                                     edited(t) => { root.data.proxy = t; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Section {
+                            title: "Обновления";
+                            CheckBox {
+                                text: "Проверять обновления при каждом запуске";
+                                checked: root.data.update-check;
+                                toggled => { root.data.update-check = self.checked; }
+                            }
+                            CheckBox {
+                                text: "Скачивать и ставить обновления без вопросов";
+                                checked: root.data.update-auto;
+                                enabled: root.data.update-check;
+                                toggled => { root.data.update-auto = self.checked; }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Btn {
+                                    text: root.update-busy ? "Проверяю…" : "Проверить сейчас";
+                                    enabled: !root.update-busy;
+                                    clicked => { root.check-update(); }
+                                }
+                                Text {
+                                    text: root.update-status != "" ? root.update-status : "Сейчас стоит версия " + root.version;
+                                    font-size: Ui.font-s;
+                                    color: Ui.muted;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
                                 }
                             }
                         }

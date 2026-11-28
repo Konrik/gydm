@@ -51,16 +51,18 @@ pub async fn run(mut w: WorkerCtx) -> WorkerResult {
     let secs = delay.as_secs().max(1);
     loop {
         let before = file_len(&part).unwrap_or(0);
-        let r = {
-            let ctx = &w.ctx;
-            let provider = w.provider.clone();
-            let link = &w.link;
-            let remote = &w.remote;
-            download_once(ctx, &w.shared, &w.target, Progress { file: &w.progress, job: &w.received }, || async move {
-                provider.resolve(ctx, link, remote).await
-            })
-            .await
-        };
+        let r =
+            {
+                let ctx = &w.ctx;
+                let provider = w.provider.clone();
+                let link = &w.link;
+                let remote = &w.remote;
+                let progress = Progress { file: w.progress.clone(), job: w.received.clone() };
+                download_once(ctx, &w.shared, &w.target, progress, || async move {
+                    provider.resolve(ctx, link, remote).await
+                })
+                .await
+            };
         w.target.first_time = false;
         match r {
             Ok(outcome) => {
@@ -70,6 +72,12 @@ pub async fn run(mut w: WorkerCtx) -> WorkerResult {
                 return WorkerResult::Done(outcome);
             }
             Err(Error::Cancelled) => return WorkerResult::Cancelled,
+            // включили несколько потоков — сразу продолжаем файл частями
+            Err(Error::Resegment) => {}
+            Err(Error::NoRanges) => {
+                (w.log)(LogLevel::Info, format!("{}: сервер не даёт качать частями — качаю одним потоком.", w.rel));
+                w.target.single_stream = true;
+            }
             Err(Error::DiskFull) => return WorkerResult::DiskFull,
             Err(Error::Limit(m)) => {
                 (w.log)(LogLevel::Error, format!("НЕ СКАЧАЛСЯ: {} — {m}", w.rel));

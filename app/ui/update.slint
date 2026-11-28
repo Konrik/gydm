@@ -1,0 +1,128 @@
+import { Ui } from "theme.slint";
+import { Btn, Card, Bar, Icon, Icons, LinkText } from "widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
+
+// Отдельное окно: вышла новая версия
+export component UpdateWindow inherits Window {
+    in-out property <bool> dark: false;
+    in property <string> font: "Inter";
+    in property <string> version;
+    in property <string> current;
+    in property <string> notes;
+    // 0 — предложение, 1 — скачиваю, 2 — скачано, ставлю, 3 — ошибка
+    in property <int> stage: 0;
+    in property <float> pct;
+    in property <string> status;
+    callback update-now();
+    callback later();
+    callback skip();
+    callback open-page();
+
+    changed dark => {
+        Ui.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        Ui.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    title: "Обновление — GYDM";
+    icon: @image-url("icon.png");
+    preferred-width: 540px;
+    preferred-height: 480px;
+    min-width: 440px;
+    min-height: 360px;
+    background: Ui.bg;
+    default-font-family: root.font;
+    default-font-size: 14px;
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 14px;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 12px;
+                background: Ui.accent;
+                Icon {
+                    commands: Icons.download;
+                    color: #fff;
+                    width: 24px;
+                    height: 24px;
+                }
+            }
+            VerticalLayout {
+                spacing: 3px;
+                alignment: center;
+                Text {
+                    text: root.stage == 3 ? "Обновление не удалось" : "Вышла новая версия GYDM";
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Ui.text;
+                }
+                Text {
+                    text: "Версия " + root.version + " · сейчас стоит " + root.current;
+                    font-size: Ui.font-m;
+                    color: Ui.muted;
+                }
+            }
+        }
+
+        Card {
+            vertical-stretch: 1;
+            clip: true;
+            ScrollView {
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Text {
+                        text: root.notes != "" ? root.notes : "Описание выпуска пустое.";
+                        font-size: Ui.font-m;
+                        color: Ui.text2;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        if root.stage == 1 || root.stage == 2: Bar {
+            height: 8px;
+            pct: root.pct;
+        }
+        Text {
+            text: root.status != "" ? root.status : "Скачивание остановится и продолжится после перезапуска с того же места.";
+            font-size: Ui.font-s;
+            color: root.stage == 3 ? Ui.bad : Ui.muted;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            if root.stage == 0: LinkText {
+                text: "Пропустить эту версию";
+                vertical-alignment: center;
+                clicked => { root.skip(); }
+            }
+            if root.stage == 3: LinkText {
+                text: "Открыть страницу выпуска";
+                vertical-alignment: center;
+                clicked => { root.open-page(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Btn {
+                text: root.stage == 1 ? "Скрыть" : root.stage == 3 ? "Закрыть" : "Позже";
+                enabled: root.stage != 2;
+                clicked => { root.later(); }
+            }
+            if root.stage == 0 || root.stage == 3: Btn {
+                text: root.stage == 3 ? "Повторить" : "Обновить сейчас";
+                primary: true;
+                clicked => { root.update-now(); }
+            }
+        }
+    }
+}

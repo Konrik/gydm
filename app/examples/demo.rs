@@ -66,14 +66,14 @@ async fn server() -> u16 {
                 let n = s.read(&mut buf).await.unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]).to_string();
                 let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
-                let start: u64 = head
-                    .lines()
-                    .find_map(|l| {
-                        l.to_lowercase()
-                            .strip_prefix("range: bytes=")
-                            .map(|r| r.trim_end_matches('-').parse().unwrap_or(0))
-                    })
-                    .unwrap_or(0);
+                // Range: bytes=начало-конец (конец может не быть)
+                let range: Option<(u64, Option<u64>)> = head.lines().find_map(|l| {
+                    let r = l.to_lowercase().strip_prefix("range: bytes=")?.trim().to_string();
+                    let mut it = r.split('-');
+                    let a = it.next()?.parse().ok()?;
+                    let b = it.next().and_then(|x| x.parse().ok());
+                    Some((a, b))
+                });
                 if path.starts_with("/html") {
                     let body = "<html>Download quota exceeded</html>";
                     let _ = s
@@ -82,13 +82,15 @@ async fn server() -> u16 {
                     return;
                 }
                 let size: u64 = path.rsplit('/').next().and_then(|x| x.parse().ok()).unwrap_or(0);
-                let len = size - start.min(size);
-                let status = if start > 0 { "206 Partial Content" } else { "200 OK" };
+                let start = range.map(|r| r.0).unwrap_or(0).min(size);
+                let end = range.and_then(|r| r.1).map(|e| (e + 1).min(size)).unwrap_or(size);
+                let len = end.saturating_sub(start);
+                let status = if range.is_some() { "206 Partial Content" } else { "200 OK" };
                 let mut h = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: video/quicktime\r\nContent-Length: {len}\r\nConnection: close\r\n"
                 );
-                if start > 0 {
-                    h.push_str(&format!("Content-Range: bytes {start}-{}/{size}\r\n", size - 1));
+                if range.is_some() {
+                    h.push_str(&format!("Content-Range: bytes {start}-{}/{size}\r\n", end.max(1) - 1));
                 }
                 h.push_str("\r\n");
                 if s.write_all(h.as_bytes()).await.is_err() {
@@ -242,6 +244,15 @@ impl RunOptionsBuilder {
                         ui.invoke_toggle(8, false);
                     });
                     return;
+                }
+                if std::env::var("GYDM_DEMO_TOGGLE").is_ok() {
+                    // снять notes.txt и отметить заново — появится строка «Применить»
+                    let w = ui.as_weak();
+                    slint::Timer::single_shot(Duration::from_millis(6000), move || {
+                        let ui = w.upgrade().unwrap();
+                        ui.invoke_toggle(8, false);
+                        ui.invoke_toggle(3, false);
+                    });
                 }
                 let start = |now| {
                     Some(StartOpts {

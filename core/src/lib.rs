@@ -11,6 +11,7 @@ pub mod settings;
 pub mod store;
 pub mod system;
 pub mod tree;
+pub mod update;
 
 pub use error::{Error, Result};
 pub use model::*;

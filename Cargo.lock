@@ -2021,7 +2021,7 @@ dependencies = [
 
 [[package]]
 name = "gydm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "async-trait",
@@ -2051,7 +2051,7 @@ dependencies = [
 
 [[package]]
 name = "gydm-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2077,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "gydm-providers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "gydm-core",

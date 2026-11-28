@@ -36,15 +36,30 @@ export global Icons {
     out property <string> link: "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1";
 }
 
-// Квадратик с буквой сервиса
+// Логотипы сервисов
+export global Logos {
+    out property <image> yandex: @image-url("logos/yandex.svg");
+    out property <image> mailru: @image-url("logos/mailru.svg");
+    out property <image> gdrive: @image-url("logos/gdrive.svg");
+    out property <image> dropbox: @image-url("logos/dropbox.svg");
+}
+
+// Логотип сервиса (или квадратик с буквой, если логотипа нет)
 export component ProviderBadge inherits Rectangle {
     in property <Badge> badge;
     in property <length> size: 28px;
+    property <bool> has-logo: badge.code == "yandex" || badge.code == "mailru" || badge.code == "gdrive" || badge.code == "dropbox";
     width: size;
     height: size;
     border-radius: size * 0.25;
-    background: badge.bg;
-    Text {
+    background: has-logo ? transparent : badge.bg;
+    if has-logo: Image {
+        width: root.size;
+        height: root.size;
+        image-fit: contain;
+        source: badge.code == "yandex" ? Logos.yandex : badge.code == "mailru" ? Logos.mailru : badge.code == "gdrive" ? Logos.gdrive : Logos.dropbox;
+    }
+    if !has-logo: Text {
         text: badge.letter;
         color: badge.fg;
         font-weight: 700;

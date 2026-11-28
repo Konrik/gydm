@@ -28,6 +28,9 @@ pub struct JobMeta {
     pub error: Option<String>,
     /// Когда повторить ошибки сами (лимит сервиса).
     pub retry_at: Option<DateTime<Local>>,
+    /// Сколько секунд загрузка качалась (без пауз и очереди).
+    #[serde(default)]
+    pub spent_secs: u64,
 }
 
 impl JobMeta {
@@ -138,6 +141,8 @@ pub struct JobSummary {
     pub created: DateTime<Local>,
     pub finished: Option<DateTime<Local>>,
     pub retry_at: Option<DateTime<Local>>,
+    /// Сколько секунд загрузка качалась.
+    pub spent_secs: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

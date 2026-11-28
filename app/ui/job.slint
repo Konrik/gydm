@@ -59,7 +59,11 @@ export component JobView inherits VerticalLayout {
     in-out property <int> tab: 0;
     in-out property <string> search;
     in-out property <string> mask;
+    in property <string> pending-text;
+    in property <bool> pending-add;
 
+    callback apply-selection();
+    callback reset-selection();
     callback pause-resume();
     callback open-folder();
     callback copy-link();
@@ -96,7 +100,7 @@ export component JobView inherits VerticalLayout {
                     text: root.service;
                     font-size: 12.5px;
                     font-weight: 500;
-                    color: root.badge.bg == #FFCC00 ? Ui.text2 : root.badge.bg.darker(0.15);
+                    color: Ui.text2;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -334,6 +338,37 @@ export component JobView inherits VerticalLayout {
                 Rectangle {
                     height: 1px;
                     background: Ui.row-border;
+                }
+                // новые галочки качаются только после подтверждения
+                if root.pending-text != "": Rectangle {
+                    height: pl.preferred-height;
+                    background: Ui.accent.with-alpha(0.08);
+                    pl := HorizontalLayout {
+                        padding: 8px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 8px;
+                        Text {
+                            text: root.pending-text;
+                            font-size: Ui.font-m;
+                            color: Ui.text;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Btn {
+                            text: "Сбросить";
+                            compact: true;
+                            clicked => { root.reset-selection(); }
+                        }
+                        Btn {
+                            text: root.pending-add ? "Скачать отмеченные" : "Применить";
+                            icon: root.pending-add ? Icons.download : "";
+                            primary: true;
+                            compact: true;
+                            clicked => { root.apply-selection(); }
+                        }
+                    }
                 }
                 FileList {
                     rows: root.rows;

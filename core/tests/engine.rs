@@ -148,8 +148,9 @@ async fn stale_part_is_cut_back_to_checkpoint() {
     let (job, _) = open(&mut e).await;
     e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
     assert_eq!(finished(&mut e, 60).await, (true, 0));
-    // откатились до предпоследней точки: 32 МБ
-    assert_eq!(s.server.requests()[0].1, Some(CHUNK));
+    // откатились до предпоследней точки: 32 МБ (раньше неё ничего не перекачивали)
+    let starts: Vec<u64> = s.server.requests().iter().map(|r| r.1.unwrap_or(0)).collect();
+    assert_eq!(starts.iter().min(), Some(&CHUNK), "{starts:?}");
     assert!(std::fs::read(r.join("v.mov")).unwrap() == full);
     e.shutdown().await;
 }
@@ -474,6 +475,7 @@ async fn reading_job_is_read_again_after_restart() {
             finished: None,
             error: None,
             retry_at: None,
+            spent_secs: 0,
         };
         store.insert_job(&meta).unwrap();
     }
@@ -485,5 +487,144 @@ async fn reading_job_is_read_again_after_restart() {
         })
         .await;
     assert_eq!(state, JobState::Picking);
+    e.shutdown().await;
+}
+
+// ---------------- несколько потоков на файл ----------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_file_in_several_threads() {
+    let size = 12_000_000;
+    let s = setup(|srv| vec![file("big.bin", srv, data(size, 40))]).await;
+    s.server.behave(|b| b.slow = Some(Duration::from_millis(2)));
+    let mut st = settings(s.dir.path());
+    st.threads_per_file = 4;
+    let mut e = TestEngine::start(s.provider.clone(), None, st);
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    assert_eq!(finished(&mut e, 60).await, (true, 0));
+    assert!(std::fs::read(root(&s).join("big.bin")).unwrap() == data(size, 40));
+    assert!(!root(&s).join("big.bin.part").exists());
+    assert!(
+        !root(&s).join("big.bin.part.map").exists(),
+        "{:?} {:?}",
+        e.log,
+        std::fs::read_dir(root(&s)).unwrap().map(|d| d.unwrap().file_name()).collect::<Vec<_>>()
+    );
+    let reqs = s.server.requests();
+    assert!(reqs.iter().filter(|r| r.1.is_some()).count() >= 4, "{reqs:?}");
+    e.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn several_threads_fall_back_when_server_ignores_range() {
+    let size = 6_000_000;
+    let s = setup(|srv| vec![file("big.bin", srv, data(size, 41))]).await;
+    s.server.behave(|b| b.ignore_range = true);
+    let mut st = settings(s.dir.path());
+    st.threads_per_file = 4;
+    let mut e = TestEngine::start(s.provider.clone(), None, st);
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    assert_eq!(finished(&mut e, 60).await, (true, 0));
+    assert!(std::fs::read(root(&s).join("big.bin")).unwrap() == data(size, 41));
+    assert!(e.log.iter().any(|l| l.contains("одним потоком")), "{:?}", e.log);
+    e.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threads_change_while_downloading() {
+    let size = 10_000_000;
+    let s = setup(|srv| vec![file("big.bin", srv, data(size, 42))]).await;
+    s.server.behave(|b| b.slow = Some(Duration::from_millis(15)));
+    let mut st = settings(s.dir.path());
+    st.threads_per_file = 1;
+    let mut e = TestEngine::start(s.provider.clone(), None, st.clone());
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    e.wait_for(20, |ev| match ev {
+        Event::Progress { done, .. } if *done > 500_000 => Some(()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(s.server.requests().len(), 1);
+    // прямо во время скачивания: 6 потоков
+    st.threads_per_file = 6;
+    e.send(Command::SetSettings(Box::new(st)));
+    assert_eq!(finished(&mut e, 60).await, (true, 0));
+    assert!(std::fs::read(root(&s).join("big.bin")).unwrap() == data(size, 42));
+    let reqs = s.server.requests();
+    assert!(reqs.len() >= 6, "{reqs:?}");
+    e.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn several_threads_survive_drops() {
+    let size = 9_000_000;
+    let s = setup(|srv| vec![file("big.bin", srv, data(size, 43))]).await;
+    s.server.behave(|b| {
+        b.drop_after = Some(700_000);
+        b.drop_times = 5;
+    });
+    let mut st = settings(s.dir.path());
+    st.threads_per_file = 3;
+    let mut e = TestEngine::start(s.provider.clone(), None, st);
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    assert_eq!(finished(&mut e, 60).await, (true, 0));
+    assert!(std::fs::read(root(&s).join("big.bin")).unwrap() == data(size, 43));
+    e.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fewer_files_at_once_on_the_fly() {
+    let s = setup(|srv| (0..4).map(|i| file(&format!("{i}.bin"), srv, data(400_000, 50 + i as u8))).collect()).await;
+    s.server.behave(|b| b.slow = Some(Duration::from_millis(20)));
+    let mut st = settings(s.dir.path());
+    st.files_at_once = 3;
+    let mut e = TestEngine::start(s.provider.clone(), None, st.clone());
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    e.wait_for(20, |ev| match ev {
+        Event::Progress { active, .. } if active.len() == 3 => Some(()),
+        _ => None,
+    })
+    .await;
+    st.files_at_once = 1;
+    e.send(Command::SetSettings(Box::new(st)));
+    // через пару тиков качается только один файл
+    let mut seen_one = false;
+    let ok = e
+        .wait_for(30, |ev| match ev {
+            Event::Progress { active, .. } if active.len() == 1 => {
+                seen_one = true;
+                None
+            }
+            Event::Progress { active, .. } if seen_one && active.len() > 1 => Some(false),
+            Event::Finished { ok, .. } => Some(*ok),
+            _ => None,
+        })
+        .await;
+    assert!(ok && seen_one);
+    for i in 0..4u8 {
+        assert_eq!(std::fs::read(root(&s).join(format!("{i}.bin"))).unwrap(), data(400_000, 50 + i));
+    }
+    e.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn spent_time_is_counted() {
+    let s = setup(|srv| vec![file("a.bin", srv, data(300_000, 60))]).await;
+    s.server.behave(|b| b.slow = Some(Duration::from_millis(250)));
+    let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    let spent = e
+        .wait_for(30, |ev| match ev {
+            Event::Job(j) if j.state == JobState::Done => Some(j.spent_secs),
+            _ => None,
+        })
+        .await;
+    assert!(spent >= 1, "{spent}");
     e.shutdown().await;
 }

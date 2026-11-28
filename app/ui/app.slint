@@ -11,11 +11,12 @@ import { Sidebar } from "sidebar.slint";
 import { JobView } from "job.slint";
 import { NewJobView, EmptyView } from "newjob.slint";
 import { SettingsWindow, SettingsData } from "settings.slint";
+import { UpdateWindow } from "update.slint";
 
-export { Ui, SettingsWindow, SettingsData }
+export { Ui, SettingsWindow, SettingsData, UpdateWindow }
 
 export component MainWindow inherits Window {
-    in property <string> window-title: "Загрузчик";
+    in property <string> window-title: "GYDM — Загрузчик";
     in property <string> font: "Inter";
     in-out property <bool> dark: false;
 
@@ -51,6 +52,9 @@ export component MainWindow inherits Window {
     in-out property <int> tab: 0;
     in-out property <string> search;
     in-out property <string> mask;
+    // отмеченное, но ещё не подтверждённое кнопкой
+    in property <string> sel-pending;
+    in property <bool> sel-pending-add;
 
     // новая загрузка
     in property <int> new-step: 0;
@@ -100,6 +104,8 @@ export component MainWindow inherits Window {
     callback search-changed(string);
     callback copy-log();
     callback tab-changed(int);
+    callback apply-selection();
+    callback reset-selection();
 
     callback new-link-edited(string);
     callback new-open();
@@ -202,6 +208,10 @@ export component MainWindow inherits Window {
                     apply-mask(m) => { root.apply-mask(m); }
                     search-changed(s) => { root.search-changed(s); }
                     copy-log => { root.copy-log(); }
+                    pending-text: root.sel-pending;
+                    pending-add: root.sel-pending-add;
+                    apply-selection => { root.apply-selection(); }
+                    reset-selection => { root.reset-selection(); }
                 }
                 if root.view == 2: NewJobView {
                     step: root.new-step;

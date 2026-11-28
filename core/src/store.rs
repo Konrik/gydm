@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     retry_at    TEXT,
     tree_name   TEXT,
     single_file INTEGER NOT NULL DEFAULT 0,
-    note        TEXT
+    note        TEXT,
+    spent       INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS nodes (
     job_id      INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
@@ -89,6 +90,11 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
+        // базы прошлых версий: добавить новые столбцы
+        let has_spent = conn.prepare("SELECT spent FROM jobs LIMIT 0").is_ok();
+        if !has_spent {
+            conn.execute_batch("ALTER TABLE jobs ADD COLUMN spent INTEGER NOT NULL DEFAULT 0")?;
+        }
         Ok(Store { conn, path })
     }
 
@@ -118,7 +124,8 @@ impl Store {
 
     pub fn update_job(&self, m: &JobMeta) -> StoreResult<()> {
         self.conn.execute(
-            "UPDATE jobs SET name=?2, dest=?3, conflict=?4, make_sub=?5, state=?6, position=?7, finished=?8, error=?9, retry_at=?10
+            "UPDATE jobs SET name=?2, dest=?3, conflict=?4, make_sub=?5, state=?6, position=?7, finished=?8, error=?9, retry_at=?10,
+                    spent=?11
              WHERE id=?1",
             params![
                 m.id,
@@ -131,6 +138,7 @@ impl Store {
                 m.finished.map(|t| t.to_rfc3339()),
                 m.error,
                 m.retry_at.map(|t| t.to_rfc3339()),
+                m.spent_secs as i64,
             ],
         )?;
         Ok(())
@@ -224,7 +232,7 @@ impl Store {
     pub fn load_jobs(&self) -> StoreResult<Vec<(JobMeta, Option<JobTree>)>> {
         let mut st = self.conn.prepare(
             "SELECT id, link, name, dest, conflict, make_sub, state, position, created, finished, error, retry_at,
-                    tree_name, single_file, note
+                    tree_name, single_file, note, spent
              FROM jobs ORDER BY position, id",
         )?;
         let rows = st.query_map([], |r| {
@@ -244,6 +252,7 @@ impl Store {
                 finished: r.get::<_, Option<String>>(9)?.and_then(parse_time),
                 error: r.get(10)?,
                 retry_at: r.get::<_, Option<String>>(11)?.and_then(parse_time),
+                spent_secs: r.get::<_, i64>(15)?.max(0) as u64,
             };
             let tree_name: Option<String> = r.get(12)?;
             let single: bool = r.get(13)?;
@@ -262,7 +271,7 @@ impl Store {
             let tree = match tree_name {
                 Some(name) => {
                     let nodes = self.load_nodes(meta.id)?;
-                    Some(JobTree { name, single_file, note, nodes })
+                    Some(JobTree { name, single_file, note, nodes, ..Default::default() })
                 }
                 None => None,
             };
@@ -362,6 +371,7 @@ mod tests {
             finished: None,
             error: None,
             retry_at: None,
+            spent_secs: 0,
         }
     }
 

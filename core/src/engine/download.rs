@@ -9,13 +9,14 @@ use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 
 use super::limiter::Limiter;
+use super::segments::{self, MIN_SPLIT, RangeMap, map_path};
 use crate::error::{Error, Result};
 use crate::fmt;
 use crate::model::{ConflictMode, DirectUrl, HttpMethod};
@@ -33,9 +34,19 @@ pub struct Shared {
     /// .part, которые уже трогали в этом запуске: их обрезать не нужно.
     pub fresh: Mutex<HashSet<PathBuf>>,
     pub limiter: Limiter,
+    /// Потоков на один файл; меняется на лету из настроек.
+    pub threads: AtomicU32,
 }
 
 impl Shared {
+    pub fn threads(&self) -> u32 {
+        self.threads.load(Ordering::Relaxed).max(1)
+    }
+
+    pub fn set_threads(&self, n: u32) {
+        self.threads.store(n.clamp(1, segments::MAX_THREADS), Ordering::Relaxed);
+    }
+
     fn is_fresh(&self, p: &Path) -> bool {
         self.fresh.lock().unwrap().contains(p)
     }
@@ -57,6 +68,8 @@ pub struct Target {
     /// Файл ещё ни разу не начинали в этой загрузке (для «Заменить»).
     pub first_time: bool,
     pub verify: bool,
+    /// Сервер не отдаёт файл частями — только одним потоком.
+    pub single_stream: bool,
 }
 
 impl Target {
@@ -82,9 +95,10 @@ pub enum Outcome {
 }
 
 /// Счётчики прогресса: текущий файл и вся загрузка.
-pub struct Progress<'a> {
-    pub file: &'a AtomicU64,
-    pub job: &'a AtomicU64,
+#[derive(Clone)]
+pub struct Progress {
+    pub file: Arc<AtomicU64>,
+    pub job: Arc<AtomicU64>,
 }
 
 pub fn file_len(p: &Path) -> Option<u64> {
@@ -98,10 +112,14 @@ pub fn bytes_on_disk(final_path: &Path, size: Option<u64>) -> u64 {
     {
         return l;
     }
-    file_len(&part_path(final_path)).unwrap_or(0)
+    let part = part_path(final_path);
+    if let Some(b) = segments::mapped_bytes(&part) {
+        return b;
+    }
+    file_len(&part).unwrap_or(0)
 }
 
-fn remove(p: &Path) -> Result<()> {
+pub(crate) fn remove(p: &Path) -> Result<()> {
     match fs::remove_file(long_path(p)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -113,7 +131,7 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
     Ok(fs::rename(long_path(from), long_path(to))?)
 }
 
-fn blocking<T>(f: impl FnOnce() -> T) -> T {
+pub(super) fn blocking<T>(f: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current() {
         Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
         _ => f(),
@@ -124,9 +142,9 @@ fn blocking<T>(f: impl FnOnce() -> T) -> T {
 /// действительно надо качать.
 pub async fn download_once<F, Fut>(
     ctx: &Ctx,
-    shared: &Shared,
+    shared: &Arc<Shared>,
     t: &Target,
-    progress: Progress<'_>,
+    progress: Progress,
     resolve: F,
 ) -> Result<Outcome>
 where
@@ -135,6 +153,7 @@ where
 {
     let final_path = &t.path;
     let part = t.part_path();
+    let map_file = map_path(&part);
     if let Some(dir) = final_path.parent() {
         fs::create_dir_all(long_path(dir))?;
     }
@@ -142,6 +161,7 @@ where
     if t.conflict == ConflictMode::Replace && t.first_time && !shared.is_fresh(&part) {
         remove(final_path)?;
         remove(&part)?;
+        remove(&map_file)?;
     }
 
     let part_exists = file_len(&part).is_some();
@@ -156,18 +176,28 @@ where
         }
     }
 
-    let mut have = file_len(&part).unwrap_or(0);
-    if t.size.is_none() || t.size.is_some_and(|s| have > s) {
-        remove(&part)?;
-        have = 0;
+    // карта кусков от загрузки в несколько потоков: действует, только если сходится с .part
+    let mut ranges = RangeMap::load(&map_file).filter(|m| Some(m.size) == t.size && file_len(&part) == t.size);
+    if ranges.is_none() {
+        remove(&map_file)?;
     }
+    let mut have = match &ranges {
+        Some(m) => m.done_bytes(),
+        None => file_len(&part).unwrap_or(0),
+    };
+    if ranges.is_none() {
+        if t.size.is_none() || t.size.is_some_and(|s| have > s) {
+            remove(&part)?;
+            have = 0;
+        }
 
-    if have > 0 && !shared.is_fresh(&part) {
-        let safe = (have / CHUNK).saturating_sub(1) * CHUNK;
-        let f = OpenOptions::new().write(true).open(long_path(&part))?;
-        f.set_len(safe)?;
-        f.sync_all()?;
-        have = safe;
+        if have > 0 && !shared.is_fresh(&part) {
+            let safe = (have / CHUNK).saturating_sub(1) * CHUNK;
+            let f = OpenOptions::new().write(true).open(long_path(&part))?;
+            f.set_len(safe)?;
+            f.sync_all()?;
+            have = safe;
+        }
     }
     shared.mark_fresh(&part);
     progress.file.store(have, Ordering::Relaxed);
@@ -178,10 +208,22 @@ where
     };
     if need_download {
         let direct = resolve().await?;
+        let can_split = t.size.is_some_and(|s| s >= MIN_SPLIT) && !direct.no_resume && !t.single_stream;
+        if (direct.no_resume || !can_split) && ranges.is_some() {
+            // куски есть, а качать частями нельзя — начинаем файл заново одним потоком
+            remove(&map_file)?;
+            remove(&part)?;
+            ranges = None;
+            have = 0;
+        }
         if direct.no_resume && have > 0 {
             have = 0;
         }
-        fetch(ctx, shared, t, &part, have, &direct, &progress).await?;
+        if can_split && (ranges.is_some() || shared.threads() > 1) {
+            segments::fetch(ctx, shared, t, &part, have, ranges, &direct, &progress).await?;
+        } else {
+            fetch(ctx, shared, t, &part, have, &direct, &progress, can_split).await?;
+        }
 
         let got = file_len(&part).unwrap_or(0);
         if let Some(size) = t.size
@@ -210,6 +252,7 @@ where
     Ok(Outcome::Downloaded)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn fetch(
     ctx: &Ctx,
     shared: &Shared,
@@ -217,7 +260,8 @@ async fn fetch(
     part: &Path,
     mut have: u64,
     direct: &DirectUrl,
-    progress: &Progress<'_>,
+    progress: &Progress,
+    can_split: bool,
 ) -> Result<()> {
     let mut rb = match direct.method {
         HttpMethod::Get => ctx.http.get(&direct.url),
@@ -313,6 +357,11 @@ async fn fetch(
         if ctx.cancel.is_cancelled() {
             let _ = blocking(|| write_all(&mut out, &buf, true));
             return Err(Error::Cancelled);
+        }
+        // включили несколько потоков — сбрасываем на диск и продолжаем файл частями
+        if can_split && shared.threads() > 1 && t.size.is_some_and(|s| s.saturating_sub(cur) >= MIN_SPLIT) {
+            blocking(|| write_all(&mut out, &buf, true))?;
+            return Err(Error::Resegment);
         }
     }
     blocking(|| write_all(&mut out, &buf, true))?;

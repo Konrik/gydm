@@ -99,10 +99,13 @@ async fn serve(mut sock: tokio::net::TcpStream, st: Arc<Mutex<ServerState>>) -> 
     let raw = first.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/');
     let path = percent_decode(raw);
     let mut range = None;
+    let mut range_end: Option<u64> = None;
     for l in lines {
         if let Some(v) = l.strip_prefix("Range:").or_else(|| l.strip_prefix("range:")) {
             let v = v.trim().trim_start_matches("bytes=");
-            range = v.split('-').next().and_then(|s| s.parse::<u64>().ok());
+            let mut it = v.split('-');
+            range = it.next().and_then(|s| s.parse::<u64>().ok());
+            range_end = it.next().and_then(|s| s.trim().parse::<u64>().ok());
         }
     }
     let (data, b) = {
@@ -153,13 +156,17 @@ async fn serve(mut sock: tokio::net::TcpStream, st: Arc<Mutex<ServerState>>) -> 
         }
         _ => (0, "200 OK"),
     };
-    let body = &data[start as usize..];
+    let stop = match range_end {
+        Some(e) if status.starts_with("206") => (e + 1).min(total),
+        _ => total,
+    };
+    let body = &data[start as usize..stop as usize];
     let len = body.len() as u64 + if b.wrong_length { 1 } else { 0 };
     let mut resp = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nConnection: close\r\n"
     );
     if status.starts_with("206") {
-        resp.push_str(&format!("Content-Range: bytes {start}-{}/{total}\r\n", total - 1));
+        resp.push_str(&format!("Content-Range: bytes {start}-{}/{total}\r\n", stop - 1));
     }
     resp.push_str("\r\n");
     sock.write_all(resp.as_bytes()).await?;

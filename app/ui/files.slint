@@ -65,7 +65,7 @@ export component FileRow inherits Rectangle {
         }
         Text {
             text: item.name;
-            color: Ui.text;
+            color: item.dim ? Ui.muted : Ui.text;
             font-size: Ui.font-b;
             font-weight: item.folder ? 600 : 400;
             overflow: elide;
@@ -76,7 +76,7 @@ export component FileRow inherits Rectangle {
             text: item.size;
             width: 90px;
             horizontal-alignment: right;
-            color: Ui.text2.with-alpha(0.85);
+            color: item.dim ? Ui.muted : Ui.text2.with-alpha(0.85);
             font-size: Ui.font-m;
             vertical-alignment: center;
         }

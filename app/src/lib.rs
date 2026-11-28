@@ -18,7 +18,7 @@ use gydm_core::store::Store;
 use slint::ComponentHandle;
 
 use crate::accounts::{Accounts, Keys};
-use crate::controller::Controller;
+use crate::controller::{Controller, ExitAction};
 
 pub struct RunOptions {
     pub providers: Vec<Arc<dyn Provider>>,
@@ -55,11 +55,24 @@ fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerG
 pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
     let paths = opts.paths;
     let _log_guard = init_logging(&paths);
-    tracing::info!("запуск gydm {}; данные: {}", env!("CARGO_PKG_VERSION"), paths.dir.display());
+    tracing::info!("запуск GYDM {}; данные: {}", env!("CARGO_PKG_VERSION"), paths.dir.display());
+    let autostarted = std::env::args().any(|a| a == "--autostart");
+    if let Ok(exe) = std::env::current_exe() {
+        // после обновления переносимой версии остался старый .exe
+        gydm_core::update::cleanup(&exe);
+    }
+    let _ = std::fs::remove_dir_all(paths.dir.join("updates"));
 
     let settings = Settings::load(&paths.settings);
     if !paths.settings.exists() {
         let _ = settings.save(&paths.settings);
+    }
+    platform::register_app(&paths.dir);
+    if settings.autostart {
+        // программу могли перенести — обновляем путь в автозапуске
+        if let Err(e) = platform::set_autostart(true) {
+            tracing::warn!("автозапуск не обновился: {e}");
+        }
     }
 
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -113,6 +126,24 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
         });
     }
 
+    // запустили вместе с Windows — сразу свернуть
+    if autostarted {
+        let w = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(50), move || {
+            if let Some(ui) = w.upgrade() {
+                ui.window().set_minimized(true);
+            }
+        });
+    }
+
+    // обновления — при каждом запуске
+    if ctl.borrow().settings.update_check && std::env::var("GYDM_SMOKE").is_err() {
+        let ctl = ctl.clone();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            ctl.borrow_mut().check_update(false);
+        });
+    }
+
     if let Some(f) = opts.after_start {
         f(&ui, engine.clone(), rt.handle());
     }
@@ -134,7 +165,40 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
         let _ = tokio::time::timeout(Duration::from_secs(8), join).await;
     });
     rt.shutdown_timeout(Duration::from_secs(2));
+    let action = ctl.borrow_mut().exit_action();
+    if let Some(a) = action {
+        run_exit_action(a);
+    }
     Ok(())
+}
+
+/// Обновление после закрытия окна: движок уже остановлен и всё сохранено.
+fn run_exit_action(a: ExitAction) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    match a {
+        ExitAction::Installer { path, relaunch } => {
+            // поверх старой версии: та же папка, программа закрывается установщиком сама
+            let mut args = vec!["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"];
+            args.push(if platform::in_program_files(&exe) { "/ALLUSERS" } else { "/CURRENTUSER" });
+            if relaunch {
+                args.push("/UPDATE=1");
+            }
+            tracing::info!("запускаю установщик {} {}", path.display(), args.join(" "));
+            if let Err(e) = std::process::Command::new(&path).args(&args).spawn() {
+                tracing::error!("установщик не запустился: {e}");
+            }
+        }
+        ExitAction::Portable { zip, relaunch } => {
+            match gydm_core::update::apply_portable(&zip, &exe) {
+                Ok(()) => tracing::info!("переносимая версия обновлена"),
+                Err(e) => tracing::error!("обновление не встало: {e}"),
+            }
+            let _ = std::fs::remove_file(&zip);
+            if relaunch && let Err(e) = std::process::Command::new(&exe).spawn() {
+                tracing::error!("не перезапустилась: {e}");
+            }
+        }
+    }
 }
 
 fn wire(ui: &MainWindow, ctl: &controller::Shared) {
@@ -180,6 +244,8 @@ fn wire(ui: &MainWindow, ctl: &controller::Shared) {
     on!(on_new_browse, |c| c.browse(false));
     on!(on_new_start, |c, now: bool| c.new_start(now));
     on!(on_ask_answer, |c, yes: bool| c.ask_answer(yes));
+    on!(on_apply_selection, |c| c.apply_selection());
+    on!(on_reset_selection, |c| c.reset_selection());
 
     let w = std::rc::Rc::downgrade(ctl);
     ui.on_open_settings(move || {

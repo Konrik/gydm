@@ -6,9 +6,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icon.ico");
-        res.set("FileDescription", "gydm — загрузчик по публичным ссылкам");
-        res.set("ProductName", "gydm");
-        res.set("CompanyName", "gydm");
+        // так программа называется в диспетчере задач
+        res.set("FileDescription", "gydm downloader");
+        res.set("ProductName", "GYDM");
+        res.set("CompanyName", "GYDM");
+        res.set("OriginalFilename", "gydm.exe");
         res.set("LegalCopyright", "MIT");
         res.set_language(0x0419);
         if let Err(e) = res.compile() {

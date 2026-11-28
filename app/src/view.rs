@@ -19,6 +19,7 @@ pub fn badge(p: ProviderId) -> Badge {
         ProviderId::Dropbox => (0xDCE8FF, 0x0047BD),
     };
     Badge {
+        code: p.as_str().into(),
         letter: p.letter().into(),
         bg: Color::from_rgb_u8((bg >> 16) as u8, (bg >> 8) as u8, bg as u8),
         fg: Color::from_rgb_u8((fg >> 16) as u8, (fg >> 8) as u8, fg as u8),
@@ -82,6 +83,17 @@ pub fn job_item(s: &JobSummary) -> JobItem {
     }
 }
 
+/// Время в виде часов: «1:05:03» ч, «12:30» мин, «45» с.
+fn clock(secs: u64) -> (String, String) {
+    if secs >= 3600 {
+        (format!("{}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60), " ч".to_string())
+    } else if secs >= 60 {
+        (format!("{}:{:02}", secs / 60, secs % 60), " мин".to_string())
+    } else {
+        (secs.to_string(), " с".to_string())
+    }
+}
+
 pub fn done_item(s: &JobSummary) -> DoneItem {
     let when = s.finished.unwrap_or(s.created);
     let today = Local::now().date_naive();
@@ -98,11 +110,16 @@ pub fn done_item(s: &JobSummary) -> DoneItem {
         id: s.id as i32,
         badge: badge(s.provider),
         title: s.name.clone().into(),
-        meta: format!("{} · {}", fmt::size(s.total), day).into(),
+        meta: if s.spent_secs > 0 {
+            format!("{} · за {} · {}", fmt::size(s.total), fmt::duration(s.spent_secs as f64), day)
+        } else {
+            format!("{} · {}", fmt::size(s.total), day)
+        }
+        .into(),
     }
 }
 
-/// Четыре цифры шапки: скачано, скорость, осталось, файлы.
+/// Четыре цифры шапки: скачано, скорость, осталось (после скачивания — затрачено), файлы.
 pub fn stats(s: &JobSummary) -> Vec<Stat> {
     let (_, unit) = fmt::size_parts(s.total);
     let speed = if s.state == JobState::Running && s.speed > 0.0 {
@@ -111,17 +128,11 @@ pub fn stats(s: &JobSummary) -> Vec<Stat> {
     } else {
         ("—".to_string(), String::new())
     };
+    let done = s.state == JobState::Done;
     let left = if s.state == JobState::Running && s.speed > 0.0 {
-        let secs = (s.total.saturating_sub(s.done) as f64 / s.speed).round() as u64;
-        if secs >= 3600 {
-            (format!("{}:{:02}", secs / 3600, (secs / 60) % 60), " ч".to_string())
-        } else if secs >= 60 {
-            (format!("{}:{:02}", secs / 60, secs % 60), " мин".to_string())
-        } else {
-            (secs.to_string(), " с".to_string())
-        }
-    } else if s.state == JobState::Done {
-        ("0".to_string(), " с".to_string())
+        clock((s.total.saturating_sub(s.done) as f64 / s.speed).round() as u64)
+    } else if done {
+        clock(s.spent_secs)
     } else {
         ("—".to_string(), String::new())
     };
@@ -132,7 +143,9 @@ pub fn stats(s: &JobSummary) -> Vec<Stat> {
             u: format!(" / {} {unit}", fmt::size_in_unit_of(s.total, s.total)).into(),
         },
         Stat { k: "Скорость".into(), v: speed.0.into(), u: speed.1.into() },
-        Stat { k: "Осталось".into(), v: left.0.into(), u: left.1.into() },
+        Stat {
+            k: if done { "Затрачено" } else { "Осталось" }.into(), v: left.0.into(), u: left.1.into()
+        },
         Stat { k: "Файлы".into(), v: s.files_done.to_string().into(), u: format!(" / {}", s.files).into() },
     ]
 }
@@ -149,6 +162,8 @@ pub struct TreeView<'a> {
     pub progress: &'a HashMap<NodeId, u64>,
     pub state: JobState,
     pub speed: f64,
+    /// Что отмечено в движке; есть — значит, галочки меняли и ещё не подтвердили.
+    pub confirmed: Option<&'a HashSet<NodeId>>,
 }
 
 impl TreeView<'_> {
@@ -197,8 +212,14 @@ impl TreeView<'_> {
             active: false,
             can_check: n.skip_reason.is_none(),
             can_retry: false,
+            dim: false,
         };
         if n.is_dir {
+            // в папке нечего менять: всё уже скачано
+            if started && !self.tree.nodes[self.tree.descendants(id)].iter().any(|d| self.tree.editable(d)) {
+                r.can_check = false;
+                r.dim = true;
+            }
             if started {
                 let (mut sel, mut done) = (0, 0);
                 for d in &self.tree.nodes[self.tree.descendants(id)] {
@@ -223,6 +244,19 @@ impl TreeView<'_> {
     fn file_status(&self, n: &Node, r: &mut Row, started: bool) {
         if let Some(why) = &n.skip_reason {
             r.status = why.clone().into();
+            return;
+        }
+        if started && n.status.is_finished() {
+            // скачанный файл — серый, галочку не снять и не поставить
+            r.can_check = false;
+            r.dim = true;
+        }
+        if let Some(conf) = self.confirmed
+            && !n.status.is_finished()
+            && n.selected != conf.contains(&n.id)
+        {
+            r.status = if n.selected { "Отмечен" } else { "Будет снят" }.into();
+            r.kind = 4;
             return;
         }
         if !n.selected && !n.status.is_finished() {
