@@ -219,6 +219,13 @@ impl RunOptionsBuilder {
                 if scene == "empty" {
                     return;
                 }
+                if scene == "settings" {
+                    let w = ui.as_weak();
+                    slint::Timer::single_shot(Duration::from_millis(300), move || {
+                        w.upgrade().unwrap().invoke_open_settings();
+                    });
+                    return;
+                }
                 if scene == "new" {
                     let w = ui.as_weak();
                     slint::Timer::single_shot(Duration::from_millis(300), move || {
