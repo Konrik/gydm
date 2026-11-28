@@ -117,6 +117,15 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
         f(&ui, engine.clone(), rt.handle());
     }
 
+    // проверка запуска в CI: открыть окно, подождать и закрыться самому
+    if let Some(secs) = std::env::var("GYDM_SMOKE").ok().and_then(|s| s.parse::<u64>().ok()) {
+        tracing::info!("проверка запуска: закроюсь через {secs} с");
+        slint::Timer::single_shot(Duration::from_secs(secs), || {
+            tracing::info!("проверка запуска: окно открылось, закрываюсь");
+            let _ = slint::quit_event_loop();
+        });
+    }
+
     ui.run()?;
 
     tracing::info!("закрываю: останавливаю скачивание, недокачанное продолжится при следующем запуске");
