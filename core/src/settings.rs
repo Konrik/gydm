@@ -59,6 +59,8 @@ pub struct Settings {
     pub update_skip: String,
     /// Запускать вместе с Windows.
     pub autostart: bool,
+    /// Ширина боковой панели в точках; узкая (компактная, одни значки) — меньше 150.
+    pub sidebar_width: u32,
 }
 
 impl Default for Settings {
@@ -67,7 +69,7 @@ impl Default for Settings {
             download_dir: default_download_dir(),
             make_subfolder: true,
             conflict: ConflictMode::Resume,
-            files_at_once: 1,
+            files_at_once: 2,
             jobs_at_once: 1,
             threads_per_file: 4,
             speed_limit_kb: 0,
@@ -86,6 +88,7 @@ impl Default for Settings {
             update_auto: false,
             update_skip: String::new(),
             autostart: false,
+            sidebar_width: SIDEBAR_MAX,
         }
     }
 }
@@ -97,6 +100,7 @@ impl Settings {
         s.files_at_once = s.files_at_once.clamp(1, 4);
         s.jobs_at_once = s.jobs_at_once.clamp(1, 4);
         s.threads_per_file = s.threads_per_file.clamp(1, 16);
+        s.sidebar_width = sidebar_width(s.sidebar_width);
         if s.download_dir.as_os_str().is_empty() {
             s.download_dir = default_download_dir();
         }
@@ -112,6 +116,15 @@ impl Settings {
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, path)
     }
+}
+
+/// Ширина боковой панели: компактная или от наименьшей до обычной.
+pub const SIDEBAR_COMPACT: u32 = 64;
+pub const SIDEBAR_MIN: u32 = 200;
+pub const SIDEBAR_MAX: u32 = 272;
+
+pub fn sidebar_width(w: u32) -> u32 {
+    if w < 150 { SIDEBAR_COMPACT } else { w.clamp(SIDEBAR_MIN, SIDEBAR_MAX) }
 }
 
 pub fn default_download_dir() -> PathBuf {
@@ -165,7 +178,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("settings.toml");
         let s = Settings::load(&p);
-        assert_eq!(s.files_at_once, 1);
+        assert_eq!(s.files_at_once, 2);
         assert!(s.resume_on_start);
         let mut s2 = s.clone();
         s2.files_at_once = 9;
@@ -175,9 +188,9 @@ mod tests {
         assert_eq!(s3.files_at_once, 4);
         assert_eq!(s3.conflict, ConflictMode::Skip);
         // неполный файл — остальное по умолчанию
-        std::fs::write(&p, "files_at_once = 2\n").unwrap();
+        std::fs::write(&p, "files_at_once = 3\n").unwrap();
         let s4 = Settings::load(&p);
-        assert_eq!(s4.files_at_once, 2);
+        assert_eq!(s4.files_at_once, 3);
         assert!(s4.make_subfolder);
     }
 }

@@ -103,6 +103,7 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     ui.set_font(platform::ui_font().into());
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_sidebar_width(settings.sidebar_width as f32);
     ui.on_open_github(|| {
         platform::open_url(&format!("https://github.com/{}", gydm_core::update::REPO));
     });
@@ -225,6 +226,7 @@ fn wire(ui: &MainWindow, ctl: &controller::Shared) {
     on!(on_job_menu, |c, id: i32, a: slint::SharedString| c.job_action(id as i64, &a));
     on!(on_move_job, |c, id: i32, to: i32| c.move_job(id as i64, to.max(0) as usize));
     on!(on_clear_done, |c| c.clear_done());
+    on!(on_sidebar_resized, |c, w: f32| c.sidebar_resized(w));
     on!(on_account, |c, id: slint::SharedString, on: bool| c.account(&id, on));
     on!(on_pause_resume, |c| c.pause_resume());
     on!(on_open_folder, |c| c.open_folder());

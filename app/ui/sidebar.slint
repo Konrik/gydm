@@ -133,13 +133,209 @@ component QueueItem inherits Rectangle {
     }
 }
 
+// Подсказка справа от значка в компактной панели
+export component SideTip inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    width: 230px;
+    height: tl.preferred-height;
+    Rectangle {
+        background: Ui.card;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Ui.border;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000030;
+        tl := VerticalLayout {
+            padding: 10px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 3px;
+            Text {
+                text: root.title;
+                font-size: 13px;
+                font-weight: 600;
+                color: Ui.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.text;
+                font-size: Ui.font-s;
+                color: Ui.muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// Загрузка в очереди — компактно: значок, полоска, процент
+component CompactJob inherits Rectangle {
+    in property <JobItem> job;
+    in property <bool> current;
+    callback select();
+    callback menu(string);
+    callback hover(bool, length);
+
+    property <color> scolor: job.state == "error" ? Ui.bad : job.state == "running" ? Ui.text2 : Ui.muted;
+    property <color> bar: job.state == "error" ? Ui.bad : job.state == "paused" ? Ui.paused-bar : Ui.accent;
+    height: 60px;
+    border-radius: 10px;
+    background: current ? Ui.selected : ta.has-hover ? Ui.hover : transparent;
+    border-width: current ? 1px : 0px;
+    border-color: Ui.border;
+    accessible-role: button;
+    accessible-label: job.title;
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: job.state == "paused" || job.state == "error" ? "Продолжить" : "Пауза";
+                enabled: job.state != "reading" && job.state != "picking";
+                activated => { root.menu("pause"); }
+            }
+            MenuItem {
+                title: "Начать сейчас";
+                activated => { root.menu("now"); }
+            }
+            MenuItem {
+                title: "Повторить ошибки";
+                enabled: job.state == "error";
+                activated => { root.menu("retry"); }
+            }
+            MenuItem {
+                title: "Открыть папку";
+                activated => { root.menu("folder"); }
+            }
+            MenuItem {
+                title: "Скопировать ссылку";
+                activated => { root.menu("copy"); }
+            }
+            MenuItem {
+                title: "Удалить";
+                activated => { root.menu("delete"); }
+            }
+            MenuItem {
+                title: "Удалить вместе с файлами";
+                activated => { root.menu("delete-files"); }
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.select(); }
+        changed has-hover => { root.hover(self.has-hover, self.absolute-position.y); }
+    }
+    VerticalLayout {
+        padding-top: 7px;
+        padding-bottom: 5px;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            ProviderBadge {
+                badge: job.badge;
+                size: 24px;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 7px;
+            padding-right: 7px;
+            Bar {
+                height: 3px;
+                pct: job.pct;
+                bar-color: bar;
+            }
+        }
+        Text {
+            text: job.right;
+            font-size: 10.5px;
+            color: scolor;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Готовая загрузка — компактно: значок с галочкой
+component CompactDone inherits Rectangle {
+    in property <DoneItem> item;
+    in property <bool> current;
+    callback select();
+    callback menu(string);
+    callback clear();
+    callback hover(bool, length);
+
+    height: 44px;
+    border-radius: 10px;
+    background: current ? Ui.selected : ta.has-hover ? Ui.hover : transparent;
+    border-width: current ? 1px : 0px;
+    border-color: Ui.border;
+    accessible-role: button;
+    accessible-label: item.title;
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "Открыть папку";
+                activated => { root.menu("folder"); }
+            }
+            MenuItem {
+                title: "Скопировать ссылку";
+                activated => { root.menu("copy"); }
+            }
+            MenuItem {
+                title: "Убрать из списка";
+                activated => { root.menu("delete"); }
+            }
+            MenuItem {
+                title: "Удалить вместе с файлами";
+                activated => { root.menu("delete-files"); }
+            }
+            MenuItem {
+                title: "Очистить готовые…";
+                activated => { root.clear(); }
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.select(); }
+        changed has-hover => { root.hover(self.has-hover, self.absolute-position.y); }
+    }
+    ProviderBadge {
+        badge: item.badge;
+        size: 24px;
+    }
+    Rectangle {
+        x: parent.width / 2 + 5px;
+        y: parent.height / 2 + 4px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Ui.good;
+        border-width: 1.5px;
+        border-color: Ui.sidebar;
+        Icon {
+            commands: Icons.check;
+            color: Ui.sidebar;
+            weight: 3.2;
+            width: 10px;
+            height: 10px;
+        }
+    }
+}
+
 export component Sidebar inherits Rectangle {
     in property <[JobItem]> jobs;
     in property <[DoneItem]> done;
     in property <[Account]> accounts;
     in property <int> current-job: -1;
     in property <string> speed-text;
+    in property <string> speed-short;
     in property <string> version;
+    // ширина; меньше 150 — компактная панель (одни значки)
+    in-out property <length> sidebar-width: 272px;
+    out property <bool> compact: sidebar-width < 150px;
+    changed compact => { root.tip-id = -1; }
     callback new-download();
     callback select-job(int);
     callback job-menu(int, string);
@@ -149,13 +345,14 @@ export component Sidebar inherits Rectangle {
     callback account(string, bool);
     callback open-settings();
     callback open-github();
+    callback resized(length);
 
     property <int> drag-index: -1;
     property <length> drag-offset;
     property <length> item-h: 66px;
 
     background: Ui.sidebar;
-    width: 272px;
+    width: compact ? 64px : sidebar-width;
 
     Rectangle {
         x: parent.width - 1px;
@@ -163,7 +360,7 @@ export component Sidebar inherits Rectangle {
         background: Ui.border;
     }
 
-    VerticalLayout {
+    if !root.compact: VerticalLayout {
         padding: 18px;
         padding-left: 14px;
         padding-right: 14px;
@@ -227,7 +424,7 @@ export component Sidebar inherits Rectangle {
                     font-weight: 600;
                     vertical-alignment: center;
                 }
-                Rectangle {
+                if root.width >= 250px: Rectangle {
                     y: (parent.height - self.height) / 2;
                     height: 18px;
                     width: kt.preferred-width + 10px;
@@ -347,12 +544,14 @@ export component Sidebar inherits Rectangle {
                                     text: d.meta;
                                     font-size: Ui.font-s;
                                     color: Ui.muted;
+                                    overflow: elide;
                                 }
                             }
                             Icon {
                                 commands: Icons.check;
                                 color: Ui.good;
                                 y: (parent.height - self.height) / 2;
+                                horizontal-stretch: 0;
                             }
                         }
                     }
@@ -473,6 +672,7 @@ export component Sidebar inherits Rectangle {
                     color: Ui.text;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
+                    overflow: elide;
                 }
                 if a.busy: Text {
                     text: "вход…";
@@ -534,5 +734,215 @@ export component Sidebar inherits Rectangle {
                 }
             }
         }
+    }
+
+    // компактная панель: одни значки и короткие цифры
+    if root.compact: VerticalLayout {
+        padding-top: 18px;
+        padding-bottom: 14px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                background: Ui.accent;
+                Icon {
+                    commands: Icons.download;
+                    color: #fff;
+                    width: 18px;
+                    height: 18px;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.sidebar-width = 272px;
+                        root.resized(root.sidebar-width);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 44px;
+            border-radius: 10px;
+            background: cnta.pressed ? Ui.accent.darker(0.2) : cnta.has-hover ? Ui.accent.darker(0.1) : Ui.accent;
+            accessible-role: button;
+            accessible-label: "Новая загрузка";
+            cnta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.new-download(); }
+            }
+            Icon {
+                commands: Icons.plus;
+                color: #fff;
+                weight: 2.2;
+                width: 20px;
+                height: 20px;
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 6px;
+                alignment: start;
+                for j in jobs: CompactJob {
+                    job: j;
+                    current: j.id == root.current-job;
+                    select => { root.select-job(j.id); }
+                    menu(a) => { root.job-menu(j.id, a); }
+                    hover(on, y) => { root.show-tip(on, j.id, j.title, j.status, y); }
+                }
+                if jobs.length > 0 && done.length > 0: Rectangle {
+                    height: 9px;
+                    Rectangle {
+                        height: 1px;
+                        background: Ui.border;
+                    }
+                }
+                for d in done: CompactDone {
+                    item: d;
+                    current: d.id == root.current-job;
+                    select => { root.select-done(d.id); }
+                    menu(a) => { root.job-menu(d.id, a); }
+                    clear => { root.clear-done(); }
+                    hover(on, y) => { root.show-tip(on, d.id, d.title, "Готово · " + d.meta, y); }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            vertical-stretch: 0;
+            Rectangle {
+                height: 1px;
+                background: Ui.border;
+            }
+            for a in accounts: HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 32px;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: ata.has-hover ? Ui.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: a.name + (a.connected ? ": подключён" : ": подключить");
+                    ProviderBadge {
+                        badge: a.badge;
+                        size: 20px;
+                        opacity: a.connected ? 1 : 0.45;
+                    }
+                    if a.connected || a.busy: Rectangle {
+                        x: parent.width - 11px;
+                        y: parent.height - 11px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        border-width: 1.5px;
+                        border-color: Ui.sidebar;
+                        background: a.busy ? Ui.muted : Ui.good;
+                    }
+                    ata := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (!a.busy) {
+                                root.account(a.id, !a.connected);
+                            }
+                        }
+                    }
+                }
+            }
+            if root.speed-short != "": Text {
+                text: root.speed-short;
+                font-size: 10.5px;
+                color: Ui.text2;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: cgta.pressed ? Ui.track : cgta.has-hover ? Ui.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: "Страница GYDM на GitHub";
+                    Image {
+                        source: Logos.github;
+                        width: 17px;
+                        height: 17px;
+                        colorize: Ui.text2;
+                    }
+                    cgta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-github(); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                IconBtn {
+                    icon: Icons.settings;
+                    bordered: false;
+                    tip: "Настройки";
+                    width: 32px;
+                    height: 32px;
+                    icon-size: 18px;
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
+    }
+
+    // край панели: тянуть — шире или уже (до значков), двойной щелчок — свернуть или развернуть
+    TouchArea {
+        x: root.width - 6px;
+        width: 6px;
+        height: root.height;
+        mouse-cursor: col-resize;
+        moved => {
+            if (self.pressed) {
+                root.sidebar-width = root.snap(self.x + self.mouse-x - self.pressed-x + 6px);
+            }
+        }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                root.resized(root.sidebar-width);
+            }
+        }
+        double-clicked => {
+            root.sidebar-width = root.compact ? 272px : 64px;
+            root.resized(root.sidebar-width);
+        }
+    }
+
+    // подсказка у значка в компактной панели; рисует окно поверх всего (SideTip),
+    // всплывающее окно не годится — пока оно открыто, мышь не доходит до панели
+    out property <int> tip-id: -1;
+    out property <string> tip-title;
+    out property <string> tip-text;
+    // по вертикали — в координатах окна
+    out property <length> tip-y;
+    function show-tip(on: bool, id: int, title: string, text: string, y: length) {
+        if (on) {
+            root.tip-id = id;
+            root.tip-title = title;
+            root.tip-text = text;
+            root.tip-y = y;
+        } else if (root.tip-id == id) {
+            root.tip-id = -1;
+        }
+    }
+
+    pure function snap(w: length) -> length {
+        if (w < 150px) {
+            return 64px;
+        }
+        return max(200px, min(272px, w));
     }
 }

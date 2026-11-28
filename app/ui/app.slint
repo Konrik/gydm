@@ -7,7 +7,7 @@ import { Palette } from "std-widgets.slint";
 import { Ui, Badge } from "theme.slint";
 import { Btn, Card } from "widgets.slint";
 import { JobItem, DoneItem, Row, Stat, LogLine, Account, Service } from "types.slint";
-import { Sidebar } from "sidebar.slint";
+import { Sidebar, SideTip } from "sidebar.slint";
 import { JobView } from "job.slint";
 import { NewJobView, EmptyView } from "newjob.slint";
 import { SettingsWindow, SettingsData } from "settings.slint";
@@ -27,6 +27,8 @@ export component MainWindow inherits Window {
     in property <int> current-job: -1;
     in property <string> speed-text;
     in property <string> app-version;
+    in property <string> speed-short;
+    in-out property <length> sidebar-width: 272px;
     in property <[Service]> services;
 
     // 0 — пусто, 1 — загрузка, 2 — новая загрузка
@@ -90,6 +92,7 @@ export component MainWindow inherits Window {
     callback account(string, bool);
     callback open-settings();
     callback open-github();
+    callback sidebar-resized(length);
 
     callback pause-resume();
     callback open-folder();
@@ -153,7 +156,7 @@ export component MainWindow inherits Window {
         }
 
         HorizontalLayout {
-            Sidebar {
+            sidebar := Sidebar {
                 jobs: root.jobs;
                 done: root.done;
                 accounts: root.accounts;
@@ -169,6 +172,9 @@ export component MainWindow inherits Window {
                 open-settings => { root.open-settings(); }
                 open-github => { root.open-github(); }
                 version: root.app-version;
+                speed-short: root.speed-short;
+                sidebar-width <=> root.sidebar-width;
+                resized(w) => { root.sidebar-resized(w); }
             }
 
             Rectangle {
@@ -274,6 +280,14 @@ export component MainWindow inherits Window {
             horizontal-alignment: center;
             width: parent.width - 32px;
         }
+    }
+
+    // подсказка у значка в компактной боковой панели
+    if sidebar.compact && sidebar.tip-id >= 0: SideTip {
+        x: sidebar.width + 8px;
+        y: min(sidebar.tip-y, root.height - self.height - 8px);
+        title: sidebar.tip-title;
+        text: sidebar.tip-text;
     }
 
     // вопрос пользователю

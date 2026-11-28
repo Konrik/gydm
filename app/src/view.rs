@@ -111,7 +111,9 @@ pub fn done_item(s: &JobSummary) -> DoneItem {
         badge: badge(s.provider),
         title: s.name.clone().into(),
         meta: if s.spent_secs > 0 {
-            format!("{} · за {} · {}", fmt::size(s.total), fmt::duration(s.spent_secs as f64), day)
+            let (v, u) = clock(s.spent_secs);
+            let spent = if s.spent_secs >= 60 { v } else { format!("{v}{u}") };
+            format!("{} · за {} · {}", fmt::size(s.total), spent, day)
         } else {
             format!("{} · {}", fmt::size(s.total), day)
         }

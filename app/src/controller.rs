@@ -34,6 +34,7 @@ enum Ask {
     Delete { job: JobId, with_files: bool },
     Close,
     Disconnect(ProviderId),
+    ClearDone,
     Info,
 }
 
@@ -672,7 +673,10 @@ impl Controller {
             format!("лимит {}/с", fmt::size(lim * 1024))
         };
         let sp = if self.speed > 0.0 { fmt::speed(self.speed) } else { "0 КБ/с".into() };
-        self.ui().set_speed_text(format!("↓ {sp} · {limit}").into());
+        let ui = self.ui();
+        ui.set_speed_text(format!("↓ {sp} · {limit}").into());
+        // в узкой панели — число и единицы в две строки
+        ui.set_speed_short(if self.speed > 0.0 { sp.replacen(' ', "\n", 1).into() } else { "".into() });
     }
 
     /// Общий процент — в заголовке окна и на кнопке в панели задач.
@@ -1396,7 +1400,32 @@ impl Controller {
     }
 
     pub fn clear_done(&mut self) {
-        self.send(Command::ClearDone);
+        let n = self.jobs.values().filter(|j| j.state == JobState::Done).count();
+        if n == 0 {
+            return;
+        }
+        let ui = self.ui();
+        self.ask = Some(Ask::ClearDone);
+        ui.set_ask_title("Очистить список готовых?".into());
+        ui.set_ask_text(
+            format!("Из списка уберутся готовые загрузки: {n}. Скачанные файлы останутся на диске.").into(),
+        );
+        ui.set_ask_yes("Очистить".into());
+        ui.set_ask_no("Отмена".into());
+        ui.set_ask_danger(true);
+        ui.set_ask_visible(true);
+    }
+
+    /// Боковую панель раздвинули или сузили.
+    pub fn sidebar_resized(&mut self, w: f32) {
+        let w = gydm_core::settings::sidebar_width(w.round().max(0.0) as u32);
+        if w != self.settings.sidebar_width {
+            self.settings.sidebar_width = w;
+            if let Err(e) = self.settings.save(&self.paths.settings) {
+                tracing::warn!("настройки не сохранились: {e}");
+            }
+        }
+        self.ui().set_sidebar_width(w as f32);
     }
 
     pub fn account(&mut self, id: &str, connect: bool) {
@@ -1451,6 +1480,7 @@ impl Controller {
                     let _ = tx.send(UiMsg::AccountGone(p));
                 });
             }
+            Ask::ClearDone => self.send(Command::ClearDone),
             Ask::Info => {}
         }
     }

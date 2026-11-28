@@ -614,8 +614,9 @@ async fn fewer_files_at_once_on_the_fly() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn spent_time_is_counted() {
-    let s = setup(|srv| vec![file("a.bin", srv, data(300_000, 60))]).await;
-    s.server.behave(|b| b.slow = Some(Duration::from_millis(250)));
+    // ~2,8 с скачивания: запас, чтобы на загруженной машине не выйти меньше секунды
+    let s = setup(|srv| vec![file("a.bin", srv, data(400_000, 60))]).await;
+    s.server.behave(|b| b.slow = Some(Duration::from_millis(400)));
     let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
     let (job, _) = open(&mut e).await;
     e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
