@@ -26,6 +26,7 @@ export component MainWindow inherits Window {
     in property <[Account]> accounts;
     in property <int> current-job: -1;
     in property <string> speed-text;
+    in property <string> app-version;
     in property <[Service]> services;
 
     // 0 — пусто, 1 — загрузка, 2 — новая загрузка
@@ -88,6 +89,7 @@ export component MainWindow inherits Window {
     callback clear-done();
     callback account(string, bool);
     callback open-settings();
+    callback open-github();
 
     callback pause-resume();
     callback open-folder();
@@ -165,6 +167,8 @@ export component MainWindow inherits Window {
                 clear-done => { root.clear-done(); }
                 account(id, on) => { root.account(id, on); }
                 open-settings => { root.open-settings(); }
+                open-github => { root.open-github(); }
+                version: root.app-version;
             }
 
             Rectangle {

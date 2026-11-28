@@ -1,5 +1,5 @@
 import { Ui, Badge } from "theme.slint";
-import { Icon, Icons, ProviderBadge, Bar, LinkText, IconBtn } from "widgets.slint";
+import { Icon, Icons, Logos, ProviderBadge, Bar, LinkText, IconBtn } from "widgets.slint";
 import { JobItem, DoneItem, Account } from "types.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -139,6 +139,7 @@ export component Sidebar inherits Rectangle {
     in property <[Account]> accounts;
     in property <int> current-job: -1;
     in property <string> speed-text;
+    in property <string> version;
     callback new-download();
     callback select-job(int);
     callback job-menu(int, string);
@@ -147,6 +148,7 @@ export component Sidebar inherits Rectangle {
     callback clear-done();
     callback account(string, bool);
     callback open-settings();
+    callback open-github();
 
     property <int> drag-index: -1;
     property <length> drag-offset;
@@ -194,7 +196,7 @@ export component Sidebar inherits Rectangle {
                     color: Ui.text;
                 }
                 Text {
-                    text: "загрузчик";
+                    text: root.version != "" ? "загрузчик · v" + root.version : "загрузчик";
                     font-size: Ui.font-xs;
                     color: Ui.muted;
                 }
@@ -368,11 +370,93 @@ export component Sidebar inherits Rectangle {
             }
             HorizontalLayout {
                 padding-left: 8px;
+                spacing: 6px;
+                alignment: start;
                 Text {
                     text: "Аккаунты";
                     font-size: Ui.font-s;
                     font-weight: 500;
                     color: Ui.muted;
+                    vertical-alignment: center;
+                }
+                // пробная функция
+                Rectangle {
+                    width: alpha.preferred-width + 10px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: Ui.dark ? #FACC15 : #CA8A04;
+                    background: Ui.dark ? #FACC1514 : #FEF9C3;
+                    alpha := Text {
+                        text: "Alpha";
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        color: Ui.dark ? #FACC15 : #A16207;
+                    }
+                }
+                // «?» — зачем нужны аккаунты
+                help := Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: hta.has-hover ? Ui.link : Ui.faint;
+                    Text {
+                        text: "?";
+                        font-size: 10.5px;
+                        font-weight: 700;
+                        color: hta.has-hover ? Ui.link : Ui.faint;
+                    }
+                    hta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { tip.show(); }
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                tip.show();
+                            } else {
+                                tip.close();
+                            }
+                        }
+                    }
+                    tip := PopupWindow {
+                        x: -help.x - 8px;
+                        y: -self.height - 8px;
+                        width: 256px;
+                        close-policy: close-on-click-outside;
+                        Rectangle {
+                            background: Ui.card;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Ui.border;
+                            drop-shadow-blur: 12px;
+                            drop-shadow-color: #00000030;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 6px;
+                                Text {
+                                    text: "Зачем подключать аккаунт";
+                                    font-size: Ui.font-s;
+                                    font-weight: 600;
+                                    color: Ui.text;
+                                }
+                                Text {
+                                    text: "Без аккаунта всё качается по ссылке. Аккаунт нужен, только если:\n• Google не показывает папку целиком или пишет «слишком много скачиваний» — со входом видно всё дерево и лимит обходится;\n• папка Dropbox — без входа она качается одним ZIP, без выбора файлов и без докачки.\nВход — через браузер, только чтение; пароль программа не видит.";
+                                    font-size: Ui.font-s;
+                                    color: Ui.text2;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Это пробная функция (Alpha): работа не гарантируется.";
+                                    font-size: Ui.font-s;
+                                    font-weight: 500;
+                                    color: Ui.warn-text;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             for a in accounts: HorizontalLayout {
@@ -419,6 +503,25 @@ export component Sidebar inherits Rectangle {
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     overflow: elide;
+                }
+                // страница проекта на GitHub
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: gta.pressed ? Ui.track : gta.has-hover ? Ui.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: "Страница GYDM на GitHub";
+                    Image {
+                        source: Logos.github;
+                        width: 17px;
+                        height: 17px;
+                        colorize: Ui.text2;
+                    }
+                    gta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-github(); }
+                    }
                 }
                 IconBtn {
                     icon: Icons.settings;
