@@ -1,5 +1,5 @@
 import { Ui, Badge } from "theme.slint";
-import { Icon, Icons, Logos, ProviderBadge, Bar, LinkText, IconBtn } from "widgets.slint";
+import { Icon, Icons, Logos, ProviderBadge, Bar, LinkText, IconBtn, HelpMark } from "widgets.slint";
 import { JobItem, DoneItem, Account } from "types.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -595,67 +595,13 @@ export component Sidebar inherits Rectangle {
                     }
                 }
                 // «?» — зачем нужны аккаунты
-                help := Rectangle {
-                    width: 16px;
-                    height: 16px;
+                HelpMark {
+                    key: 1;
+                    above: true;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 8px;
-                    border-width: 1px;
-                    border-color: hta.has-hover ? Ui.link : Ui.faint;
-                    Text {
-                        text: "?";
-                        font-size: 10.5px;
-                        font-weight: 700;
-                        color: hta.has-hover ? Ui.link : Ui.faint;
-                    }
-                    hta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { tip.show(); }
-                        changed has-hover => {
-                            if (self.has-hover) {
-                                tip.show();
-                            } else {
-                                tip.close();
-                            }
-                        }
-                    }
-                    tip := PopupWindow {
-                        x: -help.x - 8px;
-                        y: -self.height - 8px;
-                        width: 256px;
-                        close-policy: close-on-click-outside;
-                        Rectangle {
-                            background: Ui.card;
-                            border-radius: 10px;
-                            border-width: 1px;
-                            border-color: Ui.border;
-                            drop-shadow-blur: 12px;
-                            drop-shadow-color: #00000030;
-                            VerticalLayout {
-                                padding: 12px;
-                                spacing: 6px;
-                                Text {
-                                    text: "Зачем подключать аккаунт";
-                                    font-size: Ui.font-s;
-                                    font-weight: 600;
-                                    color: Ui.text;
-                                }
-                                Text {
-                                    text: "Без аккаунта всё качается по ссылке. Аккаунт нужен, только если:\n• Google не показывает папку целиком или пишет «слишком много скачиваний» — со входом видно всё дерево и лимит обходится;\n• папка Dropbox — без входа она качается одним ZIP, без выбора файлов и без докачки.\nВход — через браузер, только чтение; пароль программа не видит.";
-                                    font-size: Ui.font-s;
-                                    color: Ui.text2;
-                                    wrap: word-wrap;
-                                }
-                                Text {
-                                    text: "Это пробная функция (Alpha): работа не гарантируется.";
-                                    font-size: Ui.font-s;
-                                    font-weight: 500;
-                                    color: Ui.warn-text;
-                                    wrap: word-wrap;
-                                }
-                            }
-                        }
-                    }
+                    title: "Зачем подключать аккаунт";
+                    text: "Без аккаунта всё качается по ссылке. Аккаунт нужен, только если:\n• Google не показывает папку целиком или пишет «слишком много скачиваний» — со входом видно всё дерево и лимит обходится;\n• папка Dropbox — без входа она качается одним ZIP, без выбора файлов и без докачки.\nВход — через браузер, только чтение; пароль программа не видит.";
+                    warn: "Это пробная функция (Alpha): работа не гарантируется.";
                 }
             }
             for a in accounts: HorizontalLayout {

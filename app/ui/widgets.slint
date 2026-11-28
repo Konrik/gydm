@@ -276,3 +276,100 @@ export component Note inherits Rectangle {
         }
     }
 }
+
+// Подсказка при наведении: одна на окно, рисует её HoverTipView поверх всего.
+// Всплывающее окно не годится: пока оно открыто, мышь не доходит до основного окна.
+export global HoverTip {
+    in-out property <int> owner: -1;
+    in-out property <string> title;
+    in-out property <string> text;
+    in-out property <string> warn;
+    // якорь (значок «?») в координатах окна
+    in-out property <length> ax;
+    in-out property <length> ay;
+    in-out property <length> ah;
+    in-out property <bool> above;
+}
+
+// Значок «?» с подсказкой при наведении
+export component HelpMark inherits Rectangle {
+    in property <int> key;
+    in property <string> title;
+    in property <string> text;
+    in property <string> warn;
+    in property <bool> above: false;
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: ta.has-hover ? Ui.link : Ui.faint;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.title + ". " + root.text;
+    Text {
+        text: "?";
+        font-size: 10.5px;
+        font-weight: 700;
+        color: ta.has-hover ? Ui.link : Ui.faint;
+    }
+    ta := TouchArea {
+        mouse-cursor: help;
+        changed has-hover => {
+            if (self.has-hover) {
+                HoverTip.owner = root.key;
+                HoverTip.title = root.title;
+                HoverTip.text = root.text;
+                HoverTip.warn = root.warn;
+                HoverTip.ax = root.absolute-position.x;
+                HoverTip.ay = root.absolute-position.y;
+                HoverTip.ah = root.height;
+                HoverTip.above = root.above;
+            } else if (HoverTip.owner == root.key) {
+                HoverTip.owner = -1;
+            }
+        }
+    }
+}
+
+// Сама подсказка; кладётся последней в окно, чтобы быть поверх всего
+export component HoverTipView inherits Rectangle {
+    in property <length> win-width;
+    in property <length> win-height;
+    property <length> w: 300px;
+    visible: HoverTip.owner >= 0;
+    width: w;
+    height: tl.preferred-height;
+    x: max(8px, min(HoverTip.ax - 24px, win-width - w - 8px));
+    y: HoverTip.above
+        ? max(8px, HoverTip.ay - self.height - 8px)
+        : min(HoverTip.ay + HoverTip.ah + 8px, win-height - self.height - 8px);
+    background: Ui.card;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Ui.border;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000030;
+    tl := VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        Text {
+            text: HoverTip.title;
+            font-size: Ui.font-s;
+            font-weight: 600;
+            color: Ui.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: HoverTip.text;
+            font-size: Ui.font-s;
+            color: Ui.text2;
+            wrap: word-wrap;
+        }
+        if HoverTip.warn != "": Text {
+            text: HoverTip.warn;
+            font-size: Ui.font-s;
+            font-weight: 500;
+            color: Ui.warn-text;
+            wrap: word-wrap;
+        }
+    }
+}

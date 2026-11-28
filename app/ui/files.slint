@@ -1,5 +1,5 @@
 import { Ui } from "theme.slint";
-import { Icon, Icons, Check, Bar, ToolBtn, LinkText } from "widgets.slint";
+import { Icon, Icons, Check, Bar, ToolBtn, LinkText, HelpMark } from "widgets.slint";
 import { Row } from "types.slint";
 import { ListView, LineEdit, ComboBox } from "std-widgets.slint";
 
@@ -142,6 +142,12 @@ export component TreeTools inherits HorizontalLayout {
         text: "Нечётные";
         enabled: root.enabled;
         clicked => { root.tool("odd"); }
+    }
+    HelpMark {
+        key: 2;
+        y: (parent.height - self.height) / 2;
+        title: "Как работают «Чётные» и «Нечётные»";
+        text: "Удобно для съёмок по камерам или дням. Сначала отмечается всё. Затем в каждой ветке берётся первая папка, имя которой начинается с числа («1 камера», «02_день»), и по последней цифре числа она отмечается или снимается целиком:\n• «Чётные» оставляют 2, 4, 10, 12…\n• «Нечётные» оставляют 1, 3, 11, 13…\nФайлы вне таких папок остаются отмеченными, уже скачанные не меняются.";
     }
     if extensions.length > 1: ComboBox {
         height: 28px;

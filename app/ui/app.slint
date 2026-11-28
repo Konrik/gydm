@@ -5,7 +5,7 @@ import "fonts/Inter-Bold.otf";
 
 import { Palette } from "std-widgets.slint";
 import { Ui, Badge } from "theme.slint";
-import { Btn, Card } from "widgets.slint";
+import { Btn, Card, HoverTipView } from "widgets.slint";
 import { JobItem, DoneItem, Row, Stat, LogLine, Account, Service } from "types.slint";
 import { Sidebar, SideTip } from "sidebar.slint";
 import { JobView } from "job.slint";
@@ -332,5 +332,11 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    // подсказки значков «?» — поверх всего
+    HoverTipView {
+        win-width: root.width;
+        win-height: root.height;
     }
 }
