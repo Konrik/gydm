@@ -12,9 +12,11 @@ on:
         type: boolean
         default: false
 
+# Проверка после пуша и ручной выпуск — разные группы: выпуск не отменяет проверку того же коммита.
+# Новый пуш отменяет только прежнюю проверку этой ветки; выпуски и теги не отменяются.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   CARGO_TERM_COLOR: always
