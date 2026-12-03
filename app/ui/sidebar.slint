@@ -626,6 +626,11 @@ export component Sidebar inherits Rectangle {
                     color: Ui.muted;
                     vertical-alignment: center;
                 }
+                if a.busy: LinkText {
+                    text: "отменить";
+                    vertical-alignment: center;
+                    clicked => { root.account(a.id, true); }
+                }
                 if !a.busy && a.connected: LinkText {
                     text: "подключён";
                     color: Ui.good;
@@ -777,7 +782,7 @@ export component Sidebar inherits Rectangle {
                     border-radius: 8px;
                     background: ata.has-hover ? Ui.hover : transparent;
                     accessible-role: button;
-                    accessible-label: a.name + (a.connected ? ": подключён" : ": подключить");
+                    accessible-label: a.name + (a.busy ? ": отменить вход" : a.connected ? ": подключён" : ": подключить");
                     ProviderBadge {
                         badge: a.badge;
                         size: 20px;
@@ -795,11 +800,8 @@ export component Sidebar inherits Rectangle {
                     }
                     ata := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => {
-                            if (!a.busy) {
-                                root.account(a.id, !a.connected);
-                            }
-                        }
+                        // во время входа щелчок отменяет его
+                        clicked => { root.account(a.id, a.busy || !a.connected); }
                     }
                 }
             }

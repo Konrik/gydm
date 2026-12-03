@@ -113,6 +113,8 @@ pub struct Controller {
     tab: i32,
     speed: f64,
     busy_accounts: HashSet<ProviderId>,
+    /// Ожидание входа в браузере: «отменить» обрывает его и освобождает порт.
+    logins: HashMap<ProviderId, tokio::task::AbortHandle>,
 
     ask: Option<Ask>,
     toast_until: Option<Instant>,
@@ -186,6 +188,7 @@ impl Controller {
             tab: 0,
             speed: 0.0,
             busy_accounts: HashSet::new(),
+            logins: HashMap::new(),
             ask: None,
             toast_until: None,
             settings_window: None,
@@ -482,7 +485,10 @@ impl Controller {
     fn on_msg(&mut self, m: UiMsg) {
         match m {
             UiMsg::AccountDone(p, r) => {
-                self.busy_accounts.remove(&p);
+                self.logins.remove(&p);
+                if !self.busy_accounts.remove(&p) {
+                    return; // вход уже отменили
+                }
                 match r {
                     Ok(()) => self.toast(&format!("{}: вход выполнен.", p.title())),
                     Err(e) => self.info("Вход не удался", &e),
@@ -1446,16 +1452,33 @@ impl Controller {
             ui.set_ask_visible(true);
             return;
         }
+        if self.busy_accounts.remove(&p) {
+            // «отменить» у зависшего входа: браузер не вернулся (например, Dropbox отказал)
+            if let Some(h) = self.logins.remove(&p) {
+                h.abort();
+            }
+            self.refresh_accounts();
+            self.toast(&format!("{}: вход отменён.", p.title()));
+            return;
+        }
         self.busy_accounts.insert(p);
         self.refresh_accounts();
         let acc = self.accounts.clone();
         let tx = self.ui_tx.clone();
         let ui = self.ui.clone();
-        self.rt.spawn(async move {
+        let h = self.rt.spawn(async move {
             let r = acc.connect(p).await;
             let _ = tx.send(UiMsg::AccountDone(p, r));
             let _ = ui.upgrade_in_event_loop(|_| {});
         });
+        self.logins.insert(p, h.abort_handle());
+    }
+
+    /// Адрес возврата для приложения Dropbox — в буфер обмена (из настроек).
+    pub fn copy_dropbox_redirect(&mut self) {
+        if crate::platform::set_clipboard(&crate::accounts::dropbox_redirect()) {
+            self.toast("Адрес скопирован.");
+        }
     }
 
     pub fn ask_answer(&mut self, yes: bool) {
@@ -1644,6 +1667,15 @@ impl Controller {
             move || {
                 if let Some(c) = weak.upgrade() {
                     c.borrow_mut().browse(true);
+                }
+            }
+        });
+        w.set_dropbox_redirect(crate::accounts::dropbox_redirect().into());
+        w.on_copy_dropbox_redirect({
+            let weak = weak.clone();
+            move || {
+                if let Some(c) = weak.upgrade() {
+                    c.borrow_mut().copy_dropbox_redirect();
                 }
             }
         });

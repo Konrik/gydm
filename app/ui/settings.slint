@@ -75,6 +75,8 @@ export component SettingsWindow inherits Window {
     callback cancel();
     callback browse();
     callback open-data-dir();
+    callback copy-dropbox-redirect();
+    in property <string> dropbox-redirect;
     callback check-update();
 
     // у каждого окна свои Ui и Palette: тему задаём и здесь
@@ -343,6 +345,19 @@ export component SettingsWindow inherits Window {
                                     horizontal-stretch: 1;
                                     text: root.data.dropbox-app-key;
                                     edited(t) => { root.data.dropbox-app-key = t; }
+                                }
+                            }
+                            Text {
+                                text: "Для своего ключа Dropbox: в Dropbox App Console → Settings → OAuth 2 → Redirect URIs добавьте адрес " + root.dropbox-redirect + " (точно так, с косой чертой в конце); во вкладке Permissions отметьте files.metadata.read, files.content.read, sharing.read и нажмите Submit.";
+                                font-size: Ui.font-s;
+                                color: Ui.muted;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                LinkText {
+                                    text: "Скопировать адрес " + root.dropbox-redirect;
+                                    clicked => { root.copy-dropbox-redirect(); }
                                 }
                             }
                         }

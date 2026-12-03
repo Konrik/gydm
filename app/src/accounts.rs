@@ -22,6 +22,12 @@ const KEYRING_SERVICE: &str = "gydm";
 /// Порт для Dropbox: адрес редиректа нужно заранее вписать в настройки приложения Dropbox.
 pub const DROPBOX_PORT: u16 = 47863;
 
+/// Адрес возврата после входа в Dropbox. Его нужно точно так же вписать
+/// в «Redirect URIs» своего приложения в Dropbox App Console.
+pub fn dropbox_redirect() -> String {
+    format!("http://localhost:{DROPBOX_PORT}/")
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Stored {
     refresh: Option<String>,
@@ -154,7 +160,7 @@ impl Accounts {
         .map_err(|e| format!("Не получилось открыть порт для входа: {e}"))?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let redirect = match p {
-            ProviderId::Dropbox => format!("http://localhost:{port}/"),
+            ProviderId::Dropbox => dropbox_redirect(),
             _ => format!("http://127.0.0.1:{port}/"),
         };
         let ep = endpoints(p);
