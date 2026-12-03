@@ -87,15 +87,27 @@ fn load(p: ProviderId) -> Option<Stored> {
     serde_json::from_str(&s).ok()
 }
 
-fn save(p: ProviderId, s: &Stored) {
-    match entry(p) {
-        Some(e) => {
-            if let Err(err) = e.set_password(&serde_json::to_string(s).unwrap_or_default()) {
-                tracing::warn!("токен не сохранился в диспетчере учётных данных: {err}");
-            }
-        }
-        None => tracing::warn!("диспетчер учётных данных недоступен"),
+/// В запись диспетчера учётных данных Windows влезает 2560 байт — 1280 знаков UTF-16.
+/// Токен доступа Dropbox бывает длиннее, поэтому с запасом.
+const SECRET_MAX: usize = 1200;
+
+/// Что кладём в диспетчер: всё, если влезает, иначе только токен продления —
+/// по нему при следующем запуске выдадут свежий токен доступа.
+fn to_store(s: &Stored) -> String {
+    let full = serde_json::to_string(s).unwrap_or_default();
+    if full.encode_utf16().count() <= SECRET_MAX || s.refresh.is_none() {
+        return full;
     }
+    serde_json::to_string(&Stored { access: String::new(), refresh: s.refresh.clone(), expires_at: None })
+        .unwrap_or_default()
+}
+
+fn save(p: ProviderId, s: &Stored) -> Result<(), String> {
+    let e = entry(p).ok_or_else(|| "диспетчер учётных данных Windows недоступен".to_string())?;
+    e.set_password(&to_store(s)).map_err(|err| {
+        tracing::warn!("токен не сохранился в диспетчере учётных данных: {err}");
+        err.to_string()
+    })
 }
 
 struct Endpoints {
@@ -203,7 +215,7 @@ impl Accounts {
             refresh: token.refresh_token().map(|r| r.secret().clone()),
             expires_at: token.expires_in().map(|d| chrono::Utc::now().timestamp() + d.as_secs() as i64),
         };
-        save(p, &stored);
+        let saved = save(p, &stored);
         self.live.lock().await.insert(
             p,
             Live {
@@ -213,7 +225,9 @@ impl Accounts {
             },
         );
         self.connected.lock().unwrap().insert(p, true);
-        Ok(())
+        saved.map_err(|e| {
+            format!("Вход выполнен, но не сохранился ({e}). Сейчас аккаунт работает, после перезапуска программы войдите снова.")
+        })
     }
 
     pub async fn disconnect(&self, p: ProviderId) {
@@ -246,7 +260,7 @@ impl Accounts {
             refresh: t.refresh_token().map(|r| r.secret().clone()).or_else(|| Some(refresh.to_string())),
             expires: t.expires_in().map(|d| Instant::now() + d),
         };
-        save(
+        let _ = save(
             p,
             &Stored {
                 access: live.access.clone(),
@@ -274,12 +288,16 @@ impl AuthSource for Accounts {
             e.insert(Live { access: s.access, refresh: s.refresh, expires });
         }
         let cur = live.get(&p)?;
-        let stale = cur.expires.is_some_and(|e| e <= Instant::now() + Duration::from_secs(60));
+        // пустой токен доступа — сохранён был только токен продления
+        let stale = cur.access.is_empty() || cur.expires.is_some_and(|e| e <= Instant::now() + Duration::from_secs(60));
         if stale && let Some(r) = cur.refresh.clone() {
             let fresh = self.refresh(p, &r).await?;
             let token = fresh.access.clone();
             live.insert(p, fresh);
             return Some(token);
+        }
+        if cur.access.is_empty() {
+            return None;
         }
         Some(cur.access.clone())
     }
@@ -347,4 +365,21 @@ async fn send(http: reqwest::Client, req: oauth2::HttpRequest) -> Result<oauth2:
     }
     let bytes = resp.bytes().await.map_err(|e| HttpError(e.to_string()))?;
     out.body(bytes.to_vec()).map_err(|e| HttpError(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_token_is_stored_without_access() {
+        let short = Stored { access: "a".repeat(100), refresh: Some("r".repeat(64)), expires_at: Some(1) };
+        assert_eq!(to_store(&short), serde_json::to_string(&short).unwrap());
+        let long = Stored { access: "a".repeat(1400), refresh: Some("r".repeat(64)), expires_at: Some(1) };
+        let s = to_store(&long);
+        assert!(s.encode_utf16().count() <= SECRET_MAX);
+        let back: Stored = serde_json::from_str(&s).unwrap();
+        assert!(back.access.is_empty());
+        assert_eq!(back.refresh, long.refresh);
+    }
 }

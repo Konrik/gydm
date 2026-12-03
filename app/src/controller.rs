@@ -491,7 +491,14 @@ impl Controller {
                 }
                 match r {
                     Ok(()) => self.toast(&format!("{}: вход выполнен.", p.title())),
-                    Err(e) => self.info("Вход не удался", &e),
+                    Err(e) => {
+                        let title = if e.starts_with("Вход выполнен") {
+                            "Вход не сохранился"
+                        } else {
+                            "Вход не удался"
+                        };
+                        self.info(title, &e)
+                    }
                 }
                 self.refresh_accounts();
             }
