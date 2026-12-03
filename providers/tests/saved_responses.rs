@@ -2,11 +2,12 @@
 
 use gydm_core::provider::{Ctx, Provider};
 use gydm_core::{Error, LinkRef, RemoteFile};
+use gydm_providers::dropbox::Dropbox;
 use gydm_providers::mailru::MailRu;
 use gydm_providers::yandex::Yandex;
 use serde_json::json;
 use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request as WmRequest, ResponseTemplate};
 
 fn ctx() -> Ctx {
     let mut c = Ctx::new(reqwest::Client::new());
@@ -228,4 +229,90 @@ async fn mailru_bad_link() {
     let m = MailRu::with_api(api);
     let e = m.list(&ctx(), &link(&m, "https://cloud.mail.ru/public/x/y")).await.unwrap_err();
     assert!(matches!(&e, Error::LinkNotFound(t) if t.contains("код 404")), "{e:?}");
+}
+
+/// Метка в куке `t` и в заголовке `X-CSRF-Token` должна совпадать — иначе Dropbox отвечает 401.
+fn csrf_ok(r: &WmRequest) -> bool {
+    let h = |k: &str| r.headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let tok = h("x-csrf-token");
+    !tok.is_empty() && h("cookie") == format!("t={tok}")
+}
+
+#[tokio::test]
+async fn dropbox_transfer_folder_zip_and_files() {
+    let srv = MockServer::start().await;
+    Mock::given(method("HEAD"))
+        .and(path("/t/SHORT"))
+        .respond_with(ResponseTemplate::new(301).insert_header("location", format!("{}/transfer/TID", srv.uri())))
+        .mount(&srv)
+        .await;
+    Mock::given(method("HEAD")).and(path("/transfer/TID")).respond_with(ResponseTemplate::new(200)).mount(&srv).await;
+    Mock::given(method("POST"))
+        .and(path("/2/file_transfers/files/list_logged_out"))
+        .and(csrf_ok)
+        .and(wiremock::matchers::body_json(json!({"transfer_id": "TID"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"files": [
+            {"file_size": 67612523932u64, "obsolete_is_dir": true, "relative_path": "малашкин",
+             "transfer_file_id": "id:DIR"},
+            {"file_size": 5, "obsolete_is_dir": false, "relative_path": "доп/readme.txt",
+             "transfer_file_id": "id:F1"}
+        ], "total_failed_file_count": 0})))
+        .mount(&srv)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/2/file_transfers/files/download_logged_out"))
+        .and(csrf_ok)
+        .respond_with(|r: &WmRequest| {
+            let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            let fid = b["requested_files_by_id"][0].as_str().unwrap().to_string();
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"post_params": "{}", "url": format!("https://dl.example/{fid}#")}))
+        })
+        .mount(&srv)
+        .await;
+
+    let d = Dropbox::default().with_web(&srv.uri());
+    let l = link(&d, "https://www.dropbox.com/t/SHORT");
+    let t = d.list(&ctx(), &l).await.unwrap();
+    assert!(!t.single_file);
+    assert_eq!(t.items.len(), 2);
+    let zip = &t.items[0];
+    assert_eq!(zip.name, "малашкин.zip");
+    assert!(zip.unpack);
+    assert!(t.note.as_deref().unwrap().contains("«малашкин»"), "{:?}", t.note);
+    let readme = &t.items[1].children[0];
+    assert_eq!((t.items[1].name.as_str(), readme.name.as_str(), readme.size), ("доп", "readme.txt", Some(5)));
+
+    let f = |n: &gydm_core::RemoteNode| RemoteFile { name: n.name.clone(), remote: n.remote.clone(), size: n.size };
+    let u = d.resolve(&ctx(), &l, &f(zip)).await.unwrap();
+    assert_eq!(u.url, "https://dl.example/id:DIR");
+    assert!(u.no_resume);
+    let u = d.resolve(&ctx(), &l, &f(readme)).await.unwrap();
+    assert_eq!(u.url, "https://dl.example/id:F1");
+    assert!(!u.no_resume);
+}
+
+#[tokio::test]
+async fn dropbox_transfer_single_folder_and_bad_link() {
+    let srv = MockServer::start().await;
+    Mock::given(path("/2/file_transfers/files/list_logged_out"))
+        .and(wiremock::matchers::body_json(json!({"transfer_id": "ONE"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"files": [
+            {"file_size": 10, "obsolete_is_dir": true, "relative_path": "Фото", "transfer_file_id": "id:D"}
+        ]})))
+        .mount(&srv)
+        .await;
+    Mock::given(path("/2/file_transfers/files/list_logged_out"))
+        .respond_with(ResponseTemplate::new(400).set_body_string(
+            "Error in call to API function \"file_transfers/files/list_logged_out\": Invalid transfer id",
+        ))
+        .mount(&srv)
+        .await;
+    let d = Dropbox::default().with_web(&srv.uri());
+    let t = d.list(&ctx(), &link(&d, "https://www.dropbox.com/transfer/ONE")).await.unwrap();
+    assert!(t.single_file);
+    assert_eq!(t.name, "Фото");
+    assert_eq!(t.items[0].name, "Фото.zip");
+    let e = d.list(&ctx(), &link(&d, "https://www.dropbox.com/transfer/BAD")).await.unwrap_err();
+    assert!(matches!(&e, Error::LinkNotFound(t) if t.contains("Передача Dropbox")), "{e:?}");
 }

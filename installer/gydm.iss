@@ -1,8 +1,8 @@
 ; Установщик gydm (Inno Setup 6). Собирается в CI:
-;   ISCC.exe /DAppVersion=0.2.1 /DSourceDir=<корень репозитория> installer\gydm.iss
+;   ISCC.exe /DAppVersion=0.2.2 /DSourceDir=<корень репозитория> installer\gydm.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.2.1"
+  #define AppVersion "0.2.2"
 #endif
 #ifndef SourceDir
   #define SourceDir ".."

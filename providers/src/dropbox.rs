@@ -3,6 +3,11 @@
 //! Без аккаунта: файл — та же ссылка с `dl=1` (докачка работает), папка — один ZIP целиком
 //! (без выбора файлов и без докачки) с распаковкой по желанию. С аккаунтом: дерево через
 //! `files/list_folder` с параметром `shared_link`, файл — `sharing/get_shared_link_file`.
+//!
+//! Dropbox Transfer (`dropbox.com/transfer/…`, короткие `dropbox.com/t/…`) — отдельная служба
+//! без открытого API: список и ссылки берём у тех же методов, что вызывает её страница
+//! (`/2/file_transfers/files/…_logged_out`). Файл качается по прямой ссылке, папка — только
+//! одним ZIP без докачки (частями Dropbox отдаёт лишь отдельные файлы).
 
 use async_trait::async_trait;
 use gydm_core::provider::{Ctx, Provider, Request};
@@ -16,17 +21,23 @@ use crate::util::{Counter, str_of, u64_of, unescape};
 
 const API: &str = "https://api.dropboxapi.com/2";
 const CONTENT: &str = "https://content.dropboxapi.com/2";
+const WEB: &str = "https://www.dropbox.com";
 /// Особый `remote` для ZIP всей папки.
 pub const ZIP: &str = ":zip:";
+/// `remote` файла из Dropbox Transfer: `transfer:<id передачи>:<id файла>`.
+const TRANSFER: &str = "transfer:";
+/// То же для папки из передачи — она скачивается ZIP-архивом.
+const TRANSFER_ZIP: &str = "transfer-zip:";
 
 pub struct Dropbox {
     api: String,
     content: String,
+    web: String,
 }
 
 impl Default for Dropbox {
     fn default() -> Self {
-        Dropbox { api: API.into(), content: CONTENT.into() }
+        Dropbox { api: API.into(), content: CONTENT.into(), web: WEB.into() }
     }
 }
 
@@ -84,7 +95,13 @@ fn link_name(url: &str) -> String {
 
 impl Dropbox {
     pub fn with_hosts(api: &str, content: &str) -> Self {
-        Dropbox { api: api.into(), content: content.into() }
+        Dropbox { api: api.into(), content: content.into(), web: WEB.into() }
+    }
+
+    /// Свой адрес сайта (для Dropbox Transfer) — в тестах.
+    pub fn with_web(mut self, web: &str) -> Self {
+        self.web = web.trim_end_matches('/').into();
+        self
     }
 
     async fn rpc(&self, ctx: &Ctx, token: &str, method: &str, body: Value) -> Result<Value> {
@@ -184,6 +201,147 @@ impl Dropbox {
         };
         Ok((name, size))
     }
+
+    /// Id передачи: из `/transfer/<id>` сразу, короткую `/t/<код>` открываем — Dropbox перенаправит.
+    async fn transfer_id(&self, ctx: &Ctx, link: &LinkRef) -> Result<String> {
+        let (kind, code) = transfer_parts(&link.key).ok_or_else(|| Error::LinkNotFound(transfer_gone()))?;
+        if kind == "transfer" {
+            return Ok(code);
+        }
+        let url = format!("{}/t/{code}", self.web);
+        let resp = ctx.guard(async { Ok(ctx.http.head(&url).send().await?) }).await?;
+        match transfer_parts(resp.url().as_str()) {
+            Some(("transfer", id)) => Ok(id),
+            _ => Err(Error::LinkNotFound(transfer_gone())),
+        }
+    }
+
+    /// Метод страницы Dropbox Transfer. Защита от подделки запросов — та же метка в куке `t`
+    /// и в заголовке `X-CSRF-Token`; входить не нужно.
+    async fn transfer_rpc(&self, ctx: &Ctx, route: &str, body: Value) -> Result<Value> {
+        let tok = csrf_token();
+        let req = Request::post(format!("{}/2/file_transfers/{route}", self.web), body.to_string())
+            .header("Content-Type", "application/json")
+            .header("Cookie", &format!("t={tok}"))
+            .header("X-CSRF-Token", &tok);
+        match ctx.api_json(req).await {
+            Err(Error::Http { code: 400 | 401 | 403 | 404 | 409 | 410, text }) => {
+                tracing::debug!("Dropbox Transfer {route}: {text}");
+                let t = text.to_lowercase();
+                Err(Error::LinkNotFound(if t.contains("password") {
+                    "Передача Dropbox защищена паролем — такие ссылки пока не поддерживаются.".into()
+                } else {
+                    transfer_gone()
+                }))
+            }
+            other => other,
+        }
+    }
+
+    async fn list_transfer(&self, ctx: &Ctx, link: &LinkRef) -> Result<Tree> {
+        let id = self.transfer_id(ctx, link).await?;
+        let r = self.transfer_rpc(ctx, "files/list_logged_out", json!({"transfer_id": id})).await?;
+        let mut items: Vec<RemoteNode> = Vec::new();
+        let mut zips: Vec<(String, Option<u64>)> = Vec::new();
+        for f in r.get("files").and_then(Value::as_array).cloned().unwrap_or_default() {
+            let Some(fid) = str_of(&f, "transfer_file_id") else { continue };
+            let rel = str_of(&f, "relative_path").unwrap_or("_");
+            let mut parts: Vec<&str> = rel.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+            let name = parts.pop().unwrap_or("_").to_string();
+            let size = u64_of(&f, "file_size");
+            let node = if f.get("obsolete_is_dir").and_then(Value::as_bool) == Some(true) {
+                zips.push((name.clone(), size));
+                let mut z = RemoteNode::file(format!("{name}.zip"), format!("{TRANSFER_ZIP}{id}:{fid}"), None);
+                z.unpack = true;
+                z
+            } else {
+                RemoteNode::file(name, format!("{TRANSFER}{id}:{fid}"), size)
+            };
+            put_node(&mut items, &parts, node);
+        }
+        if items.is_empty() {
+            return Err(Error::LinkNotFound(transfer_gone()));
+        }
+        let note = transfer_note(&zips);
+        if items.len() == 1 && !items[0].is_dir {
+            let it = &items[0];
+            let name = if it.unpack { it.name.trim_end_matches(".zip").to_string() } else { it.name.clone() };
+            return Ok(Tree { name, single_file: true, items, note });
+        }
+        Ok(Tree { name: "Dropbox Transfer".into(), single_file: false, items, note })
+    }
+
+    async fn resolve_transfer(&self, ctx: &Ctx, remote: &str) -> Result<DirectUrl> {
+        let (zip, rest) = match remote.strip_prefix(TRANSFER_ZIP) {
+            Some(r) => (true, r),
+            None => (false, remote.strip_prefix(TRANSFER).unwrap_or(remote)),
+        };
+        let (id, fid) = rest.split_once(':').ok_or_else(|| Error::LinkNotFound(transfer_gone()))?;
+        let r = self
+            .transfer_rpc(
+                ctx,
+                "files/download_logged_out",
+                json!({"transfer_id": id, "requested_files_by_id": [fid], "is_preview_download": false}),
+            )
+            .await?;
+        let url = str_of(&r, "url").unwrap_or("").trim_end_matches('#').to_string();
+        if url.is_empty() {
+            return Err(Error::Other("Dropbox Transfer не дал ссылку на скачивание.".into()));
+        }
+        let mut d = DirectUrl::get(url);
+        d.no_resume = zip;
+        Ok(d)
+    }
+}
+
+fn transfer_gone() -> String {
+    "Передача Dropbox не открылась: ссылка неправильная, передача удалена или срок её хранения истёк.".into()
+}
+
+/// `("transfer", id)` или `("t", код)` из ссылки Dropbox Transfer.
+fn transfer_parts(url: &str) -> Option<(&'static str, String)> {
+    let u = Url::parse(url).ok()?;
+    let segs: Vec<&str> = u.path_segments()?.filter(|s| !s.is_empty()).collect();
+    match segs.as_slice() {
+        ["transfer", id, ..] => Some(("transfer", id.to_string())),
+        ["t", code, ..] => Some(("t", code.to_string())),
+        _ => None,
+    }
+}
+
+/// Метка против подделки запросов: любая, лишь бы совпадала в куке и заголовке.
+fn csrf_token() -> String {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:x}{:x}", n, std::process::id())
+}
+
+/// Кладёт узел в дерево по пути папок, создавая недостающие.
+fn put_node(items: &mut Vec<RemoteNode>, dirs: &[&str], node: RemoteNode) {
+    let Some((first, rest)) = dirs.split_first() else {
+        items.push(node);
+        return;
+    };
+    let i = match items.iter().position(|n| n.is_dir && n.name == *first) {
+        Some(i) => i,
+        None => {
+            items.push(RemoteNode::dir(*first, String::new(), Vec::new()));
+            items.len() - 1
+        }
+    };
+    put_node(&mut items[i].children, rest, node);
+}
+
+fn transfer_note(zips: &[(String, Option<u64>)]) -> Option<String> {
+    let size = |s: &Option<u64>| s.map(|b| format!(" ({})", gydm_core::fmt::size(b))).unwrap_or_default();
+    let what = match zips {
+        [] => return None,
+        [(name, s)] => format!("Папка «{name}»{} из Dropbox Transfer скачивается", size(s)),
+        _ => "Папки из Dropbox Transfer скачиваются".to_string(),
+    };
+    Some(format!(
+        "{what} одним ZIP-архивом: без выбора файлов внутри и без докачки — при обрыве связи архив начнётся заново. \
+         Для распаковки на диске нужно ещё столько же места."
+    ))
 }
 
 #[async_trait]
@@ -192,13 +350,23 @@ impl Provider for Dropbox {
         ProviderId::Dropbox
     }
 
-    /// `dropbox.com/scl/fi/…` (файл), `/scl/fo/…` (папка), старые `/s/…` и `/sh/…`.
+    /// `dropbox.com/scl/fi/…` (файл), `/scl/fo/…` (папка), старые `/s/…` и `/sh/…`,
+    /// Dropbox Transfer — `/transfer/…` и короткие `/t/…`.
     fn parse(&self, url: &Url) -> Option<LinkRef> {
         let host = url.host_str()?.trim_start_matches("www.");
         if host != "dropbox.com" {
             return None;
         }
         let segs: Vec<&str> = url.path().split('/').filter(|s| !s.is_empty()).collect();
+        if let ["transfer" | "t", id, ..] = segs.as_slice() {
+            return Some(LinkRef {
+                provider: ProviderId::Dropbox,
+                url: url.to_string(),
+                key: format!("{WEB}/{}/{id}", segs[0]),
+                base: String::new(),
+                kind: LinkKind::Folder,
+            });
+        }
         let kind = match segs.as_slice() {
             ["scl", "fi", ..] | ["s", ..] => LinkKind::File,
             ["scl", "fo", ..] | ["sh", ..] => LinkKind::Folder,
@@ -230,6 +398,9 @@ impl Provider for Dropbox {
 
     async fn list(&self, ctx: &Ctx, link: &LinkRef) -> Result<Tree> {
         ctx.set_status("Открываю ссылку…");
+        if transfer_parts(&link.key).is_some() {
+            return self.list_transfer(ctx, link).await;
+        }
         let name = link_name(&link.key);
         if let Some(token) = ctx.token(ProviderId::Dropbox).await {
             let meta = self.rpc(ctx, &token, "sharing/get_shared_link_metadata", json!({"url": link.key})).await?;
@@ -262,6 +433,9 @@ impl Provider for Dropbox {
     }
 
     async fn resolve(&self, ctx: &Ctx, link: &LinkRef, file: &RemoteFile) -> Result<DirectUrl> {
+        if file.remote.starts_with(TRANSFER) || file.remote.starts_with(TRANSFER_ZIP) {
+            return self.resolve_transfer(ctx, &file.remote).await;
+        }
         if file.remote == ZIP {
             let mut d = DirectUrl::get(direct_link(&link.key));
             d.no_resume = true;
@@ -305,6 +479,30 @@ mod tests {
         assert_eq!(p("https://dropbox.com/sh/old/AAB").unwrap().kind, LinkKind::Folder);
         assert_eq!(p("https://www.dropbox.com/s/old/file.zip?dl=0").unwrap().kind, LinkKind::File);
         assert!(p("https://www.dropbox.com/home").is_none());
+    }
+
+    #[test]
+    fn parses_transfer_links() {
+        let l = p("https://www.dropbox.com/transfer/AAAAAPYTuC_4if?x=1").unwrap();
+        assert_eq!(l.kind, LinkKind::Folder);
+        assert_eq!(l.key, "https://www.dropbox.com/transfer/AAAAAPYTuC_4if");
+        assert_eq!(transfer_parts(&l.key), Some(("transfer", "AAAAAPYTuC_4if".into())));
+        let t = p("dropbox.com/t/6bqRDE9nzmGQamXl").unwrap();
+        assert_eq!(t.key, "https://www.dropbox.com/t/6bqRDE9nzmGQamXl");
+        assert_eq!(transfer_parts(&t.key), Some(("t", "6bqRDE9nzmGQamXl".into())));
+        assert!(p("https://www.dropbox.com/transfer").is_none());
+    }
+
+    #[test]
+    fn nested_transfer_paths() {
+        let mut items = Vec::new();
+        put_node(&mut items, &["a", "b"], RemoteNode::file("1.txt", "x", Some(1)));
+        put_node(&mut items, &["a"], RemoteNode::file("2.txt", "y", Some(2)));
+        put_node(&mut items, &[], RemoteNode::file("3.txt", "z", Some(3)));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].name, "a");
+        assert_eq!(items[0].children.len(), 2);
+        assert_eq!(items[0].children[0].children[0].name, "1.txt");
     }
 
     #[test]
