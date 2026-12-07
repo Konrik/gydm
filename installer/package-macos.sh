@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 4 ]]; then
-    echo "Usage: $0 VERSION ARM64_BINARY X86_64_BINARY OUTPUT_DIRECTORY" >&2
+if [[ $# != 3 ]]; then
+    echo "Usage: $0 VERSION ARM64_BINARY OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
 version=$1
 arm_binary=$2
-intel_binary=$3
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "Expected a numeric MAJOR.MINOR.PATCH version" >&2
     exit 2
 fi
 
-mkdir -p "$4"
-output=$(cd "$4" && pwd)
+architectures=$("${LIPO:-lipo}" -archs "$arm_binary")
+read -r architecture <<< "$architectures"
+if [[ $architecture != arm64 ]]; then
+    echo "Expected a Mach-O executable for Apple Silicon (arm64)" >&2
+    exit 2
+fi
+
+mkdir -p "$3"
+output=$(cd "$3" && pwd)
 stage=$(mktemp -d "$output/.gydm-macos.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
 bundle="$stage/GYDM.app"
 executable="$bundle/Contents/MacOS/gydm"
 mkdir -p "$bundle/Contents/"{MacOS,Resources}
-"${LIPO:-lipo}" -create "$arm_binary" "$intel_binary" -output "$executable"
-"${LIPO:-lipo}" "$executable" -verify_arch arm64 x86_64
+cp "$arm_binary" "$executable"
 chmod 755 "$executable"
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -71,7 +76,7 @@ else
     codesign --verify --strict "$bundle"
 fi
 
-archive="gydm-$version-macos-universal.zip"
+archive="gydm-$version-macos-arm64.zip"
 (cd "$stage" && zip -q -r "$archive" GYDM.app)
 mv "$stage/$archive" "$output/$archive"
 printf '%s\n' "$output/$archive"

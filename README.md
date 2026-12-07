@@ -7,7 +7,7 @@
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-stable-orange?logo=rust" alt="Rust stable"></a>
   <a href="https://slint.dev"><img src="https://img.shields.io/badge/UI-Slint-2379f4" alt="Slint"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10/11">
-  <img src="https://img.shields.io/badge/macOS-13%2B-555555" alt="macOS 13 и новее">
+  <img src="https://img.shields.io/badge/macOS-13%2B%20%7C%20Apple%20Silicon-555555" alt="macOS 13 и новее на Apple Silicon">
 </p>
 
 # GYDM
@@ -22,9 +22,9 @@
 
 ## Скачать
 
-### macOS 13 и новее
+### macOS 13 и новее на Apple Silicon
 
-Универсальная сборка для Apple Silicon и Intel называется `gydm-0.2.2-macos-universal.zip`. Откройте [выпуск v0.2.2](https://github.com/Konrik/gydm/releases/tag/v0.2.2). Скачайте и распакуйте ZIP, затем перенесите `GYDM.app` в папку «Программы».
+Откройте [выпуск v0.2.2](https://github.com/Konrik/gydm/releases/tag/v0.2.2) и скачайте `gydm-0.2.2-macos-arm64.zip` для Mac с чипом Apple. Распакуйте ZIP и перенесите `GYDM.app` в папку «Программы».
 
 Сборка без нотариализации Apple. Если macOS заблокирует первый запуск, откройте «Системные настройки → Конфиденциальность и безопасность» и нажмите «Всё равно открыть» для GYDM.
 
@@ -102,15 +102,14 @@ cargo run -p gydm --example demo
 cargo build --release -p gydm --target x86_64-pc-windows-gnu
 ```
 
-Для универсальной сборки на macOS 13 и новее установите инструменты командной строки Xcode. Архив содержит `GYDM.app` для Apple Silicon и Intel.
+Для сборки под macOS на Apple Silicon установите инструменты командной строки Xcode.
 
 ```bash
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --locked --release -p gydm \
-  --target aarch64-apple-darwin --target x86_64-apple-darwin
+rustup target add aarch64-apple-darwin
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --locked --release -p gydm --target aarch64-apple-darwin
 version=$(cargo pkgid --locked -p gydm)
 bash installer/package-macos.sh "${version##*@}" \
-  target/aarch64-apple-darwin/release/gydm target/x86_64-apple-darwin/release/gydm target/dist
+  target/aarch64-apple-darwin/release/gydm target/dist
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) на каждый push проверяет код и собирает `.exe`,

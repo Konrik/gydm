@@ -35,7 +35,7 @@
 <rect x="72" y="338" width="82" height="36" rx="18" fill="#FBE9E2"/><text x="113.0" y="362" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="600" fill="#B7410E">Rust</text>
 <rect x="164" y="338" width="93" height="36" rx="18" fill="#E3EEFE"/><text x="210.5" y="362" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="600" fill="#2379F4">Slint</text>
 <rect x="267" y="338" width="116" height="36" rx="18" fill="#E1F0FB"/><text x="325.0" y="362" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="600" fill="#0078D4">Windows</text>
-<rect x="393" y="338" width="108" height="36" rx="18" fill="#E8ECF3"/><text x="447" y="362" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="600" fill="#334155">macOS</text>
+<rect x="393" y="338" width="216" height="36" rx="18" fill="#E8ECF3"/><text x="501" y="362" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="600" fill="#334155">macOS · Apple Silicon</text>
 <g transform="translate(846,116)">
 <g filter="url(#shadow)"><rect width="84" height="84" rx="21" fill="#fff"/></g><svg x="17" y="17" width="50" height="50" viewBox="0 0 87.3 78" >
   <path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/>
