@@ -138,21 +138,28 @@ mod imp {
 
     #[cfg(target_os = "macos")]
     pub fn notify(title: &str, body: &str, _folder: Option<&Path>) -> Result<(), String> {
-        let title = title.to_owned();
-        let body = body.to_owned();
+        use std::sync::{LazyLock, mpsc};
+
         // На главном потоке notify-rust прокручивает цикл AppKit при ожидании доставки.
         // Это может повторно вызвать Slint, пока контроллер обрабатывает завершение загрузки.
-        std::thread::Builder::new()
-            .name("gydm-notify".into())
-            .spawn(move || {
-                if let Err(e) = show_notification(&title, &body) {
-                    tracing::warn!("уведомление не показалось: {e}");
-                } else {
-                    tracing::debug!("уведомление macOS отправлено");
-                }
-            })
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        static NOTIFICATIONS: LazyLock<Result<mpsc::Sender<(String, String)>, String>> = LazyLock::new(|| {
+            let (send, receive) = mpsc::channel::<(String, String)>();
+            std::thread::Builder::new()
+                .name("gydm-notify".into())
+                .spawn(move || {
+                    for (title, body) in receive {
+                        if let Err(e) = show_notification(&title, &body) {
+                            tracing::warn!("уведомление не показалось: {e}");
+                        } else {
+                            tracing::debug!("уведомление macOS отправлено");
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            Ok(send)
+        });
+
+        NOTIFICATIONS.as_ref().map_err(Clone::clone)?.send((title.into(), body.into())).map_err(|e| e.to_string())
     }
 
     #[cfg(not(target_os = "macos"))]
