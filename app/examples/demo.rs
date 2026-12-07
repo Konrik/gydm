@@ -127,7 +127,7 @@ fn main() {
     st.files_at_once = 2;
     st.jobs_at_once = 2;
     st.use_clipboard = false;
-    st.notify = false;
+    st.notify = std::env::var("GYDM_DEMO_NOTIFY").as_deref() == Ok("1");
     if std::env::var("GYDM_DEMO_DARK").is_ok() {
         st.theme = gydm_core::settings::Theme::Dark;
     }

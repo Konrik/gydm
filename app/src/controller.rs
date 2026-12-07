@@ -391,9 +391,11 @@ impl Controller {
                     } else {
                         format!("«{name}»: не скачалось файлов: {failed}. Откройте загрузку, чтобы повторить.")
                     };
+                    #[cfg(windows)]
+                    let body = format!("{body}\nНажмите, чтобы открыть папку.");
                     crate::platform::notify(
                         if ok { "Готово! Всё скачано." } else { "Готово с ошибками" },
-                        &format!("{body}\nНажмите, чтобы открыть папку."),
+                        &body,
                         Some(&dir),
                     );
                 }

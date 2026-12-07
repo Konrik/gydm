@@ -130,10 +130,34 @@ mod imp {
 mod imp {
     use std::path::Path;
 
-    pub fn notify(title: &str, body: &str, _folder: Option<&Path>) -> Result<(), String> {
+    fn show_notification(title: &str, body: &str) -> Result<(), String> {
         let mut n = notify_rust::Notification::new();
         n.summary(title).body(body).appname("GYDM");
         n.show().map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn notify(title: &str, body: &str, _folder: Option<&Path>) -> Result<(), String> {
+        let title = title.to_owned();
+        let body = body.to_owned();
+        // На главном потоке notify-rust прокручивает цикл AppKit при ожидании доставки.
+        // Это может повторно вызвать Slint, пока контроллер обрабатывает завершение загрузки.
+        std::thread::Builder::new()
+            .name("gydm-notify".into())
+            .spawn(move || {
+                if let Err(e) = show_notification(&title, &body) {
+                    tracing::warn!("уведомление не показалось: {e}");
+                } else {
+                    tracing::debug!("уведомление macOS отправлено");
+                }
+            })
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn notify(title: &str, body: &str, _folder: Option<&Path>) -> Result<(), String> {
+        show_notification(title, body)
     }
 
     pub fn register_app(_data_dir: &Path) {}
