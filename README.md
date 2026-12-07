@@ -4,10 +4,10 @@
 
 <p align="center">
   <a href="https://github.com/Konrik/gydm/releases/latest"><img src="docs/release-badge.svg" alt="Скачать последний выпуск GYDM"></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-stable-orange?logo=rust" alt="Rust stable"></a>
-  <a href="https://slint.dev"><img src="https://img.shields.io/badge/UI-Slint-2379f4" alt="Slint"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10/11">
-  <img src="https://img.shields.io/badge/macOS-13%2B%20%7C%20Apple%20Silicon-555555" alt="macOS 13 и новее на Apple Silicon">
+  <a href="https://www.rust-lang.org"><img src="docs/rust-badge.svg" alt="Rust stable"></a>
+  <a href="https://slint.dev"><img src="docs/slint-badge.svg" alt="Slint"></a>
+  <img src="docs/windows-badge.svg" alt="Windows 10/11">
+  <img src="docs/macos-badge.svg" alt="macOS 13 и новее на Apple Silicon">
 </p>
 
 # GYDM

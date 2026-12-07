@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="117" height="20" viewBox="0 0 117 20" role="img" aria-labelledby="title">
+  <title id="title">Windows 10 | 11</title>
+  <defs>
+    <clipPath id="badge">
+      <rect width="117" height="20" rx="3"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#badge)">
+    <rect width="117" height="20" fill="#555"/>
+    <rect x="63" width="54" height="20" fill="#1766af"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana, DejaVu Sans, sans-serif" font-size="11">
+    <text x="31.5" y="14">Windows</text>
+    <text x="90" y="14">10 | 11</text>
+  </g>
+</svg>
