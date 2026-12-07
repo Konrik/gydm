@@ -1,12 +1,13 @@
 <p align="center">
-  <img src="docs/cover.svg" alt="GYDM — загрузчик по публичным ссылкам Google Drive, Яндекс Диска, Dropbox и Облака Mail.ru" width="100%">
+  <img src="docs/cover.svg" alt="GYDM для Windows и macOS — загрузчик по публичным ссылкам Google Drive, Яндекс Диска, Dropbox и Облака Mail.ru" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/Konrik/gydm/releases/latest"><img src="https://img.shields.io/github/v/release/Konrik/gydm?label=%D0%B2%D1%8B%D0%BF%D1%83%D1%81%D0%BA" alt="Последний выпуск"></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.88+-orange?logo=rust" alt="Rust 1.88+"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-stable-orange?logo=rust" alt="Rust stable"></a>
   <a href="https://slint.dev"><img src="https://img.shields.io/badge/UI-Slint-2379f4" alt="Slint"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10/11">
+  <img src="https://img.shields.io/badge/macOS-13%2B-555555" alt="macOS 13 и новее">
 </p>
 
 # GYDM
@@ -20,6 +21,14 @@
 </picture>
 
 ## Скачать
+
+### macOS 13 и новее
+
+Универсальная сборка для Apple Silicon и Intel называется `gydm-0.2.2-macos-universal.zip`. Откройте [выпуск v0.2.2](https://github.com/Konrik/gydm/releases/tag/v0.2.2). Скачайте и распакуйте ZIP, затем перенесите `GYDM.app` в папку «Программы».
+
+Сборка без нотариализации Apple. Если macOS заблокирует первый запуск, откройте «Системные настройки → Конфиденциальность и безопасность» и нажмите «Всё равно открыть» для GYDM.
+
+### Windows 10 и 11
 
 На странице [последнего выпуска](https://github.com/Konrik/gydm/releases/latest):
 
@@ -47,8 +56,8 @@
 - **Выбор на ходу**: галочки можно менять во время скачивания, изменения применяются кнопкой «Скачать отмеченные».
   Скачанные файлы серые и не трогаются.
 - **Проверка файлов** по md5 / sha256, если сервис их даёт. Уже скачанный файл можно докачать, пропустить или заменить.
-- **Уведомление** по завершении (щелчок открывает папку), запрет сна во время скачивания, светлая и тёмная тема.
-- **Обновления** из программы: проверка при каждом запуске, установка в один щелчок, можно выключить.
+- **Уведомление** по завершении, светлая и тёмная тема. В Windows щелчок по уведомлению открывает папку, а во время скачивания можно запретить переход в сон.
+- **Обновления** в Windows можно скачивать и устанавливать из программы. На macOS скачайте новый архив и замените `GYDM.app` в папке «Программы».
 
 | Сервис | Без входа | Со входом в аккаунт (Alpha) |
 | --- | --- | --- |
@@ -65,15 +74,15 @@
 | Файлов одновременно | 2 |
 | Потоков на файл | 4 |
 | Ссылок одновременно | 1 |
-| Крестик | прячет окно в трей |
+| Крестик | прячет окно в трей в Windows, закрывает приложение на macOS |
 | Запуск вместе с Windows | выключен |
 
-Настройки и очередь лежат в `%APPDATA%\Загрузчик\`, у переносимой версии — в папке `data` рядом с `gydm.exe`.
-Журнал — там же, в `logs\`, или во вкладке «Журнал» в окне загрузки.
+Настройки и очередь лежат в `%APPDATA%\Загрузчик\` на Windows и в `~/Library/Application Support/Загрузчик/` на macOS. У переносимой версии Windows данные хранятся в папке `data` рядом с `gydm.exe`.
+Журнал можно найти в подпапке `logs` или во вкладке «Журнал» в окне загрузки.
 
 ## Для разработчиков
 
-Нужен Rust 1.88+ (stable).
+Нужен актуальный Rust stable. Сборка для macOS проверена с Rust 1.100.1.
 
 ```bash
 cargo build --release -p gydm
@@ -93,7 +102,7 @@ cargo run -p gydm --example demo
 cargo build --release -p gydm --target x86_64-pc-windows-gnu
 ```
 
-Для универсальной сборки на macOS 13 и новее установите инструменты командной строки Xcode. Архив содержит `GYDM.app` для Apple Silicon и Intel. На macOS приложение закрывается вместе с окном, обновления устанавливаются вручную.
+Для универсальной сборки на macOS 13 и новее установите инструменты командной строки Xcode. Архив содержит `GYDM.app` для Apple Silicon и Intel.
 
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
