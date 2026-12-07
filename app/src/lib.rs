@@ -112,6 +112,9 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     ui.set_font(platform::ui_font().into());
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    if cfg!(target_os = "macos") {
+        ui.set_paste_shortcut("⌘V".into());
+    }
     ui.set_sidebar_width(settings.sidebar_width as f32);
     ui.on_open_github(|| {
         platform::open_url(&format!("https://github.com/{}", gydm_core::update::REPO));

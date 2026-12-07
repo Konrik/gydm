@@ -332,6 +332,7 @@ export component Sidebar inherits Rectangle {
     in property <string> speed-text;
     in property <string> speed-short;
     in property <string> version;
+    in property <string> paste-shortcut;
     // ширина; меньше 150 — компактная панель (одни значки)
     in-out property <length> sidebar-width: 272px;
     out property <bool> compact: sidebar-width < 150px;
@@ -432,7 +433,7 @@ export component Sidebar inherits Rectangle {
                     border-width: 1px;
                     border-color: #ffffff80;
                     kt := Text {
-                        text: "Ctrl+V";
+                        text: root.paste-shortcut;
                         color: #ffffffd9;
                         font-size: Ui.font-xs;
                         font-weight: 500;

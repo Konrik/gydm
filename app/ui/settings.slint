@@ -69,6 +69,7 @@ export component SettingsWindow inherits Window {
     in property <string> font: "Inter";
     in-out property <bool> dark: false;
     in property <string> version;
+    in property <bool> macos: false;
     in property <string> update-status;
     in property <bool> update-busy: false;
     callback save(SettingsData);
@@ -223,21 +224,21 @@ export component SettingsWindow inherits Window {
                                 toggled => { root.data.use-clipboard = self.checked; }
                             }
                             CheckBox {
-                                text: "Уведомление Windows, когда всё скачано";
+                                text: "Уведомление, когда всё скачано";
                                 checked: root.data.notify;
                                 toggled => { root.data.notify = self.checked; }
                             }
-                            CheckBox {
+                            if !root.macos: CheckBox {
                                 text: "Не давать компьютеру засыпать во время скачивания";
                                 checked: root.data.prevent-sleep;
                                 toggled => { root.data.prevent-sleep = self.checked; }
                             }
-                            CheckBox {
+                            if !root.macos: CheckBox {
                                 text: "Запускать вместе с Windows";
                                 checked: root.data.autostart;
                                 toggled => { root.data.autostart = self.checked; }
                             }
-                            VerticalLayout {
+                            if !root.macos: VerticalLayout {
                                 spacing: 2px;
                                 CheckBox {
                                     text: "Сворачивать в трей при закрытии окна";
@@ -273,7 +274,7 @@ export component SettingsWindow inherits Window {
                     }
                 }
 
-                Card {
+                if !root.macos: Card {
                     VerticalLayout {
                         padding: 18px;
                         spacing: 12px;

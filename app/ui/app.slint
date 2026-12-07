@@ -27,6 +27,7 @@ export component MainWindow inherits Window {
     in property <int> current-job: -1;
     in property <string> speed-text;
     in property <string> app-version;
+    in property <string> paste-shortcut: "Ctrl+V";
     in property <string> speed-short;
     in-out property <length> sidebar-width: 272px;
     in property <[Service]> services;
@@ -162,6 +163,7 @@ export component MainWindow inherits Window {
                 accounts: root.accounts;
                 current-job: root.current-job;
                 speed-text: root.speed-text;
+                paste-shortcut: root.paste-shortcut;
                 new-download => { root.new-download(); }
                 select-job(id) => { root.select-job(id); }
                 job-menu(id, a) => { root.job-menu(id, a); }
@@ -181,6 +183,7 @@ export component MainWindow inherits Window {
                 horizontal-stretch: 1;
                 if root.view == 0: EmptyView {
                     services: root.services;
+                    paste-shortcut: root.paste-shortcut;
                     new-download => { root.new-download(); }
                 }
                 if root.view == 1: JobView {

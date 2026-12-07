@@ -306,6 +306,7 @@ export component NewJobView inherits VerticalLayout {
 // Пустой экран: очередь пуста
 export component EmptyView inherits VerticalLayout {
     in property <[Service]> services;
+    in property <string> paste-shortcut;
     callback new-download();
     alignment: center;
     spacing: 14px;
@@ -332,7 +333,7 @@ export component EmptyView inherits VerticalLayout {
         horizontal-alignment: center;
     }
     Text {
-        text: "Скопируйте публичную ссылку и нажмите Ctrl+V в любом месте окна.";
+        text: "Скопируйте публичную ссылку и нажмите " + root.paste-shortcut + " в любом месте окна.";
         font-size: Ui.font-b;
         color: Ui.muted;
         horizontal-alignment: center;

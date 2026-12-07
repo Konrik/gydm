@@ -1636,6 +1636,7 @@ impl Controller {
         }
         let Ok(w) = SettingsWindow::new() else { return };
         let weak = Rc::downgrade(this);
+        w.set_macos(cfg!(target_os = "macos"));
         w.set_data(settings_data(&c.settings));
         w.set_data_dir(c.paths.dir.display().to_string().into());
         w.set_font(crate::platform::ui_font().into());
@@ -1752,6 +1753,9 @@ impl Controller {
 
     /// Проверить, нет ли новой версии. `manual` — нажали «Проверить сейчас».
     pub fn check_update(&mut self, manual: bool) {
+        if cfg!(target_os = "macos") {
+            return;
+        }
         if matches!(self.upd, Upd::Checking | Upd::Downloading) {
             return;
         }

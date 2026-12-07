@@ -12,7 +12,7 @@
 # GYDM
 
 Загрузчик файлов и папок по публичным ссылкам **G**oogle Drive, **Y**andex (Яндекс Диск), **D**ropbox и Облака **M**ail.ru.
-Программа для Windows, написана на Rust, интерфейс на Slint.
+Программа для Windows и macOS, написана на Rust, интерфейс на Slint.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -30,13 +30,13 @@
 
 ## Как пользоваться
 
-1. Скопируйте ссылку на папку или файл и нажмите **Ctrl+V** в окне программы (или «Новая загрузка»).
+1. Скопируйте ссылку на папку или файл и нажмите **Ctrl+V** (**⌘V** на macOS) в окне программы или выберите «Новая загрузка».
 2. Появится список файлов с размерами. Отметьте нужные галочками — по одному, по маске (`*.mov`), по типу,
    чётные / нечётные папки.
 3. Выберите папку и нажмите «Скачать».
 
 Можно закрыть окно или выключить компьютер: после запуска загрузка продолжится с того же места.
-Крестик прячет окно в трей, загрузки при этом идут дальше; выход — через значок GYDM в трее.
+В Windows крестик прячет окно в трей, загрузки при этом идут дальше; выход — через значок GYDM в трее.
 
 ## Что умеет
 
@@ -91,6 +91,17 @@ cargo run -p gydm --example demo
 
 ```bash
 cargo build --release -p gydm --target x86_64-pc-windows-gnu
+```
+
+Для универсальной сборки на macOS 13 и новее установите инструменты командной строки Xcode. Архив содержит `GYDM.app` для Apple Silicon и Intel. На macOS приложение закрывается вместе с окном, обновления устанавливаются вручную.
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --locked --release -p gydm \
+  --target aarch64-apple-darwin --target x86_64-apple-darwin
+version=$(cargo pkgid --locked -p gydm)
+bash installer/package-macos.sh "${version##*@}" \
+  target/aarch64-apple-darwin/release/gydm target/x86_64-apple-darwin/release/gydm target/dist
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) на каждый push проверяет код и собирает `.exe`,
