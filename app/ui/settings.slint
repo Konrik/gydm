@@ -274,7 +274,7 @@ export component SettingsWindow inherits Window {
                     }
                 }
 
-                if !root.macos: Card {
+                Card {
                     VerticalLayout {
                         padding: 18px;
                         spacing: 12px;
@@ -286,7 +286,7 @@ export component SettingsWindow inherits Window {
                                 toggled => { root.data.update-check = self.checked; }
                             }
                             CheckBox {
-                                text: "Скачивать и ставить обновления без вопросов";
+                                text: root.macos ? "Автоматически скачивать архив обновления" : "Скачивать и ставить обновления без вопросов";
                                 checked: root.data.update-auto;
                                 enabled: root.data.update-check;
                                 toggled => { root.data.update-auto = self.checked; }

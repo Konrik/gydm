@@ -8,7 +8,8 @@ use tokio::sync::Mutex;
 pub struct Limiter {
     /// Байт в секунду; 0 — без ограничения.
     rate: AtomicU64,
-    state: Mutex<(f64, Instant)>,
+    changed: tokio::sync::Notify,
+    state: Mutex<(f64, Instant, u64)>,
 }
 
 impl Default for Limiter {
@@ -19,11 +20,17 @@ impl Default for Limiter {
 
 impl Limiter {
     pub fn new(rate: u64) -> Self {
-        Limiter { rate: AtomicU64::new(rate), state: Mutex::new((rate as f64, Instant::now())) }
+        Limiter {
+            changed: Default::default(),
+            rate: AtomicU64::new(rate),
+            state: Mutex::new((rate as f64, Instant::now(), rate)),
+        }
     }
 
     pub fn set_rate(&self, rate: u64) {
-        self.rate.store(rate, Ordering::Relaxed);
+        if self.rate.swap(rate, Ordering::Relaxed) != rate {
+            self.changed.notify_waiters();
+        }
     }
 
     pub fn rate(&self) -> u64 {
@@ -32,6 +39,7 @@ impl Limiter {
 
     /// Получили `n` байт — подождать, если превышаем лимит.
     pub async fn take(&self, n: u64) {
+        let changed = self.changed.notified();
         let rate = self.rate();
         if rate == 0 {
             return;
@@ -39,6 +47,9 @@ impl Limiter {
         let wait = {
             let mut st = self.state.lock().await;
             let now = Instant::now();
+            if st.2 != rate {
+                *st = (rate as f64, now, rate);
+            }
             let elapsed = now.duration_since(st.1).as_secs_f64();
             st.0 = (st.0 + elapsed * rate as f64).min(rate as f64);
             st.1 = now;
@@ -46,7 +57,7 @@ impl Limiter {
             if st.0 >= 0.0 { Duration::ZERO } else { Duration::from_secs_f64(-st.0 / rate as f64) }
         };
         if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
+            tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = changed => {} }
         }
     }
 }

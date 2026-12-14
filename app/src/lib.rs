@@ -59,6 +59,19 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
     tracing::info!("запуск GYDM {}; данные: {}", env!("CARGO_PKG_VERSION"), paths.dir.display());
     let autostarted = std::env::args().any(|a| a == "--autostart");
     // вторую копию не запускаем: просим первую показать окно
+    #[cfg(not(windows))]
+    let _instance_lock = {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(paths.dir.join("instance.lock"))
+            .map_err(|e| slint::PlatformError::from(e.to_string()))?;
+        match file.try_lock() {
+            Ok(()) => file,
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(()),
+            Err(e) => return Err(e.to_string().into()),
+        }
+    };
     let show_requested = match tray::single_instance(&paths.dir) {
         tray::Instance::First(flag) => flag,
         tray::Instance::Other => {
@@ -70,6 +83,7 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
         // после обновления переносимой версии остался старый .exe
         gydm_core::update::cleanup(&exe);
     }
+    #[cfg(windows)]
     let _ = std::fs::remove_dir_all(paths.dir.join("updates"));
 
     let settings = Settings::load(&paths.settings);

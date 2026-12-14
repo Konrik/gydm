@@ -216,6 +216,7 @@ pub(super) async fn fetch(
         m.add(0, have_prefix);
         m
     });
+    map.save(&map_file)?;
     blocking(|| -> Result<()> {
         let p = long_path(part);
         let f = OpenOptions::new().write(true).create(true).truncate(false).open(&p)?;
@@ -224,7 +225,6 @@ pub(super) async fn fetch(
         f.sync_all()?;
         Ok(())
     })?;
-    map.save(&map_file)?;
     progress.file.store(map.done_bytes(), Ordering::Relaxed);
 
     let common = Arc::new(Common {
@@ -458,7 +458,7 @@ async fn run_segment(c: &Common, seg: &Seg) -> Result<()> {
         if buf.len() >= WRITE_BUF || crossed {
             flush(&mut out, &mut buf, cur, &mut synced, crossed)?;
         }
-        c.shared.limiter.take(n).await;
+        tokio::select! { _ = c.shared.limiter.take(n) => {}, _ = ctx.cancel.cancelled() => {} }
         if ctx.cancel.is_cancelled() {
             let _ = flush(&mut out, &mut buf, cur, &mut synced, true);
             return Err(Error::Cancelled);

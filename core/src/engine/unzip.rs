@@ -9,6 +9,13 @@ use crate::names::{clean_name, long_path};
 /// Распаковать `zip` в папку рядом (имя архива без `.zip`). Возвращает папку и число файлов.
 pub fn unzip(zip_path: &Path) -> io::Result<(PathBuf, usize)> {
     let dir = zip_path.with_extension("");
+    if dir.try_exists()? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Папка {} уже существует. Переместите её и повторите распаковку.", dir.display()),
+        ));
+    }
+    let stage = tempfile::tempdir_in(dir.parent().unwrap_or(Path::new(".")))?;
     let f = File::open(long_path(zip_path))?;
     let mut a = zip::ZipArchive::new(f).map_err(io::Error::other)?;
     let mut files = 0;
@@ -21,7 +28,7 @@ pub fn unzip(zip_path: &Path) -> io::Result<(PathBuf, usize)> {
         if parts.is_empty() || raw.split(['/', '\\']).any(|p| p == "..") {
             continue;
         }
-        let mut out = dir.clone();
+        let mut out = stage.path().to_owned();
         for part in &parts {
             out.push(part);
         }
@@ -32,10 +39,11 @@ pub fn unzip(zip_path: &Path) -> io::Result<(PathBuf, usize)> {
         if let Some(parent) = out.parent() {
             fs::create_dir_all(long_path(parent))?;
         }
-        let mut w = File::create(long_path(&out))?;
+        let mut w = File::create_new(long_path(&out))?;
         io::copy(&mut e, &mut w)?;
         files += 1;
     }
+    fs::rename(stage.path(), long_path(&dir))?;
     Ok((dir, files))
 }
 

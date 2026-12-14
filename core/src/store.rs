@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     status      TEXT NOT NULL,
     done        INTEGER NOT NULL DEFAULT 0,
     etag        TEXT,
+    owned       TEXT,
     error       TEXT,
     attempts    INTEGER NOT NULL DEFAULT 0,
     seq         INTEGER NOT NULL,
@@ -95,6 +96,9 @@ impl Store {
         if !has_spent {
             conn.execute_batch("ALTER TABLE jobs ADD COLUMN spent INTEGER NOT NULL DEFAULT 0")?;
         }
+        if conn.prepare("SELECT owned FROM nodes LIMIT 0").is_err() {
+            conn.execute_batch("ALTER TABLE nodes ADD COLUMN owned TEXT")?;
+        }
         Ok(Store { conn, path })
     }
 
@@ -123,7 +127,11 @@ impl Store {
     }
 
     pub fn update_job(&self, m: &JobMeta) -> StoreResult<()> {
-        self.conn.execute(
+        Self::write_meta(&self.conn, m)
+    }
+
+    fn write_meta(conn: &Connection, m: &JobMeta) -> StoreResult<()> {
+        conn.execute(
             "UPDATE jobs SET name=?2, dest=?3, conflict=?4, make_sub=?5, state=?6, position=?7, finished=?8, error=?9, retry_at=?10,
                     spent=?11
              WHERE id=?1",
@@ -165,7 +173,16 @@ impl Store {
 
     /// Сохранить дерево целиком (после чтения ссылки или обновления списка).
     pub fn save_tree(&self, job: JobId, tree: &JobTree) -> StoreResult<()> {
+        self.write_tree(job, tree, None)
+    }
+    pub fn save_snapshot(&self, meta: &JobMeta, tree: &JobTree) -> StoreResult<()> {
+        self.write_tree(meta.id, tree, Some(meta))
+    }
+    fn write_tree(&self, job: JobId, tree: &JobTree, meta: Option<&JobMeta>) -> StoreResult<()> {
         let tx = self.conn.unchecked_transaction()?;
+        if let Some(m) = meta {
+            Self::write_meta(&tx, m)?;
+        }
         tx.execute(
             "UPDATE jobs SET tree_name=?2, single_file=?3, note=?4 WHERE id=?1",
             params![job, tree.name, tree.single_file, tree.note],
@@ -174,8 +191,8 @@ impl Store {
         {
             let mut st = tx.prepare(
                 "INSERT INTO nodes (job_id, id, parent_id, depth, end_id, name, local, remote, is_dir, size, md5, sha256,
-                                    selected, status, done, error, attempts, seq, skip_reason, unpack)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                                    selected, status, done, error, attempts, seq, skip_reason, unpack, owned)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
             )?;
             for n in &tree.nodes {
                 st.execute(params![
@@ -199,6 +216,7 @@ impl Store {
                     n.seq,
                     n.skip_reason,
                     n.unpack,
+                    serde_json::to_string(&n.owned).ok(),
                 ])?;
             }
         }
@@ -210,7 +228,7 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         {
             let mut st = tx.prepare(
-                "UPDATE nodes SET selected=?3, status=?4, done=?5, error=?6, attempts=?7, seq=?8 WHERE job_id=?1 AND id=?2",
+                "UPDATE nodes SET selected=?3, status=?4, done=?5, error=?6, attempts=?7, seq=?8, owned=?9 WHERE job_id=?1 AND id=?2",
             )?;
             for n in nodes {
                 st.execute(params![
@@ -221,7 +239,8 @@ impl Store {
                     n.done as i64,
                     n.error,
                     n.attempts,
-                    n.seq
+                    n.seq,
+                    serde_json::to_string(&n.owned).ok()
                 ])?;
             }
         }
@@ -283,7 +302,7 @@ impl Store {
     fn load_nodes(&self, job: JobId) -> StoreResult<Vec<Node>> {
         let mut st = self.conn.prepare(
             "SELECT id, parent_id, depth, end_id, name, local, remote, is_dir, size, md5, sha256, selected, status, done,
-                    error, attempts, seq, skip_reason, unpack
+                    error, attempts, seq, skip_reason, unpack, owned
              FROM nodes WHERE job_id=?1 ORDER BY id",
         )?;
         let rows = st.query_map([job], |r| {
@@ -307,6 +326,8 @@ impl Store {
                 seq: r.get(16)?,
                 skip_reason: r.get(17)?,
                 unpack: r.get(18)?,
+                owned: r.get::<_, Option<String>>(19)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
+                fresh: false,
             })
         })?;
         rows.collect()

@@ -441,9 +441,10 @@ impl Provider for Dropbox {
             d.no_resume = true;
             return Ok(d);
         }
-        if let Some(token) = ctx.token(ProviderId::Dropbox).await
-            && !file.remote.is_empty()
-        {
+        if !file.remote.is_empty() {
+            let token = ctx.token(ProviderId::Dropbox).await.ok_or_else(|| {
+                Error::NeedAccount("Для загрузки файлов из папки снова подключите Dropbox в настройках.".into())
+            })?;
             let arg = header_json(&json!({"url": link.key, "path": file.remote}));
             return Ok(DirectUrl {
                 url: format!("{}/sharing/get_shared_link_file", self.content),

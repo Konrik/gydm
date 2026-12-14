@@ -36,23 +36,21 @@ jobs:
       - name: Форматирование
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Тесты
-        run: cargo test -p gydm-core -p gydm-providers
+        run: cargo test --locked --workspace
 
   windows:
     name: Сборка и тесты (Windows)
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Тесты движка и сервисов
-        run: cargo test -p gydm-core -p gydm-providers
+      - name: Тесты всех пакетов
+        run: cargo test --locked --workspace
       - name: Сборка gydm.exe
-        run: cargo build --release -p gydm
+        run: cargo build --locked --release -p gydm
         env:
           GYDM_GOOGLE_CLIENT_ID: ${{ secrets.GYDM_GOOGLE_CLIENT_ID }}
           GYDM_GOOGLE_CLIENT_SECRET: ${{ secrets.GYDM_GOOGLE_CLIENT_SECRET }}
@@ -105,14 +103,86 @@ jobs:
             dist/*.zip
             dist/*.exe
           if-no-files-found: error
-      - name: Выпуск
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
-        uses: softprops/action-gh-release@v2
+
+  macos:
+    name: macOS 13+ (Apple Silicon)
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Тесты
+        run: |
+          test "$(uname -m)" = arm64
+          cargo test --locked --workspace
+      - name: Сборка приложения
+        run: cargo build --locked --release -p gydm
+        env:
+          GYDM_GOOGLE_CLIENT_ID: ${{ secrets.GYDM_GOOGLE_CLIENT_ID }}
+          GYDM_GOOGLE_CLIENT_SECRET: ${{ secrets.GYDM_GOOGLE_CLIENT_SECRET }}
+          GYDM_DROPBOX_APP_KEY: ${{ secrets.GYDM_DROPBOX_APP_KEY }}
+      - name: Проверка архива и запуска
+        run: |
+          version=$(cargo pkgid --locked -p gydm)
+          bash installer/package-macos.sh "${version##*@}" target/release/gydm dist
+          unzip -q dist/*.zip -d "$RUNNER_TEMP/package"
+          app="$RUNNER_TEMP/package/GYDM.app"
+          codesign --verify --strict "$app"
+          GYDM_DATA_DIR="$RUNNER_TEMP/smoke" GYDM_SMOKE=5 "$app/Contents/MacOS/gydm"
+          grep -q 'окно открылось' "$RUNNER_TEMP"/smoke/logs/*
+      - name: Проверка завершения загрузки и вызова уведомления
+        env:
+          GYDM_DEMO_SCENE: notify
+          GYDM_DEMO_NOTIFY: "1"
+          GYDM_SMOKE: "15"
+        run: |
+          cargo build --locked -p gydm --example demo
+          export GYDM_DEMO_DL="$RUNNER_TEMP/downloads"
+          target/debug/examples/demo &
+          pid=$!
+          wait "$pid"
+          grep -q 'отправляю уведомление macOS' "$TMPDIR/gydm-demo-$pid/data/logs/"*
+          python3 - <<'PY'
+          import os, pathlib
+          file = pathlib.Path(os.environ["GYDM_DEMO_DL"]) / "Исходники_звук/room_tone.wav"
+          assert file.read_bytes() == bytes([7]) * (3 * 1024 * 1024)
+          PY
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', env.GYDM_VERSION) }}
+          name: gydm-macos
+          path: dist/*-macos-arm64.zip
+          if-no-files-found: error
+
+  release:
+    name: Выпуск Windows и macOS
+    needs: [linux, windows, macos]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gydm-*
+          merge-multiple: true
+          path: dist
+      - name: Проверка комплекта
+        run: |
+          v=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "$GITHUB_REF_NAME" = "v$v"; fi
+          for suffix in setup.exe portable.zip macos-arm64.zip; do test -s "dist/gydm-$v-$suffix"; done
+          echo "GYDM_VERSION=$v" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.GYDM_VERSION }}
           target_commitish: ${{ github.sha }}
-          name: gydm ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', env.GYDM_VERSION) }}
+          name: gydm v${{ env.GYDM_VERSION }}
           body_path: installer/release-notes.md
+          fail_on_unmatched_files: true
           files: |
-            dist/*.zip
-            dist/*.exe
+            dist/gydm-${{ env.GYDM_VERSION }}-setup.exe
+            dist/gydm-${{ env.GYDM_VERSION }}-portable.zip
+            dist/gydm-${{ env.GYDM_VERSION }}-macos-arm64.zip

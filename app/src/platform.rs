@@ -148,6 +148,7 @@ mod imp {
                 .name("gydm-notify".into())
                 .spawn(move || {
                     for (title, body) in receive {
+                        tracing::debug!("отправляю уведомление macOS");
                         if let Err(e) = show_notification(&title, &body) {
                             tracing::warn!("уведомление не показалось: {e}");
                         } else {

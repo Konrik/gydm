@@ -66,7 +66,7 @@ impl Keys {
 pub struct Accounts {
     http: reqwest::Client,
     keys: Mutex<Keys>,
-    live: tokio::sync::Mutex<HashMap<ProviderId, Live>>,
+    live: HashMap<ProviderId, tokio::sync::Mutex<Option<Live>>>,
     connected: Mutex<HashMap<ProviderId, bool>>,
 }
 
@@ -137,7 +137,12 @@ impl Accounts {
         for p in [ProviderId::GDrive, ProviderId::Dropbox] {
             connected.insert(p, load(p).is_some());
         }
-        Accounts { http, keys: Mutex::new(keys), live: Default::default(), connected: Mutex::new(connected) }
+        Accounts {
+            http,
+            keys: Mutex::new(keys),
+            live: connected.keys().map(|p| (*p, Default::default())).collect(),
+            connected: Mutex::new(connected),
+        }
     }
 
     pub fn set_keys(&self, k: Keys) {
@@ -215,15 +220,13 @@ impl Accounts {
             refresh: token.refresh_token().map(|r| r.secret().clone()),
             expires_at: token.expires_in().map(|d| chrono::Utc::now().timestamp() + d.as_secs() as i64),
         };
+        let mut slot = self.live.get(&p).ok_or("Сервис не поддерживается")?.lock().await;
         let saved = save(p, &stored);
-        self.live.lock().await.insert(
-            p,
-            Live {
-                access: stored.access.clone(),
-                refresh: stored.refresh.clone(),
-                expires: token.expires_in().map(|d| Instant::now() + d),
-            },
-        );
+        *slot = Some(Live {
+            access: stored.access.clone(),
+            refresh: stored.refresh.clone(),
+            expires: token.expires_in().map(|d| Instant::now() + d),
+        });
         self.connected.lock().unwrap().insert(p, true);
         saved.map_err(|e| {
             format!("Вход выполнен, но не сохранился ({e}). Сейчас аккаунт работает, после перезапуска программы войдите снова.")
@@ -231,10 +234,12 @@ impl Accounts {
     }
 
     pub async fn disconnect(&self, p: ProviderId) {
+        let Some(slot) = self.live.get(&p) else { return };
+        let mut slot = slot.lock().await;
         if let Some(e) = entry(p) {
             let _ = e.delete_credential();
         }
-        self.live.lock().await.remove(&p);
+        *slot = None;
         self.connected.lock().unwrap().insert(p, false);
     }
 
@@ -275,25 +280,25 @@ impl Accounts {
 #[async_trait]
 impl AuthSource for Accounts {
     async fn access_token(&self, p: ProviderId) -> Option<String> {
+        let mut live = self.live.get(&p)?.lock().await;
         if !self.is_connected(p) {
             return None;
         }
-        let mut live = self.live.lock().await;
-        if let std::collections::hash_map::Entry::Vacant(e) = live.entry(p) {
+        if live.is_none() {
             let s = load(p)?;
             let expires = s.expires_at.map(|t| {
                 let left = t - chrono::Utc::now().timestamp();
                 Instant::now() + Duration::from_secs(left.max(0) as u64)
             });
-            e.insert(Live { access: s.access, refresh: s.refresh, expires });
+            *live = Some(Live { access: s.access, refresh: s.refresh, expires });
         }
-        let cur = live.get(&p)?;
+        let cur = live.as_ref()?;
         // пустой токен доступа — сохранён был только токен продления
         let stale = cur.access.is_empty() || cur.expires.is_some_and(|e| e <= Instant::now() + Duration::from_secs(60));
         if stale && let Some(r) = cur.refresh.clone() {
             let fresh = self.refresh(p, &r).await?;
             let token = fresh.access.clone();
-            live.insert(p, fresh);
+            *live = Some(fresh);
             return Some(token);
         }
         if cur.access.is_empty() {
@@ -354,7 +359,7 @@ impl std::error::Error for HttpError {}
 async fn send(http: reqwest::Client, req: oauth2::HttpRequest) -> Result<oauth2::HttpResponse, HttpError> {
     let (parts, body) = req.into_parts();
     let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes()).map_err(|e| HttpError(e.to_string()))?;
-    let mut rb = http.request(method, parts.uri.to_string()).body(body);
+    let mut rb = http.request(method, parts.uri.to_string()).timeout(Duration::from_secs(30)).body(body);
     for (k, v) in parts.headers.iter() {
         rb = rb.header(k.as_str(), v.as_bytes());
     }

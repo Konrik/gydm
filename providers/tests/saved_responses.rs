@@ -316,3 +316,31 @@ async fn dropbox_transfer_single_folder_and_bad_link() {
     let e = d.list(&ctx(), &link(&d, "https://www.dropbox.com/transfer/BAD")).await.unwrap_err();
     assert!(matches!(&e, Error::LinkNotFound(t) if t.contains("Передача Dropbox")), "{e:?}");
 }
+
+#[tokio::test]
+async fn dropbox_child_requires_account_after_disconnect() {
+    let d = Dropbox::default();
+    let l = link(&d, "https://www.dropbox.com/scl/fo/key/folder?rlkey=x");
+    let file = RemoteFile { name: "x".into(), remote: "/dir/x".into(), size: Some(5) };
+    assert!(matches!(d.resolve(&ctx(), &l, &file).await, Err(Error::NeedAccount(_))));
+}
+
+#[tokio::test]
+async fn yandex_short_intermediate_page() {
+    let srv = MockServer::start().await;
+    for offset in 0..2 {
+        Mock::given(method("GET"))
+            .and(query_param("offset", offset.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "type":"dir","name":"test","path":"/","_embedded":{"total":2,"items":[
+                    {"type":"file","name":format!("x{offset}"),"path":format!("/x{offset}"),"size":1}
+                ]}
+            })))
+            .expect(1)
+            .mount(&srv)
+            .await;
+    }
+    let y = Yandex::with_api(srv.uri());
+    let t = y.list(&ctx(), &link(&y, "https://disk.yandex.ru/d/KEY")).await.unwrap();
+    assert_eq!(t.items.len(), 2);
+}

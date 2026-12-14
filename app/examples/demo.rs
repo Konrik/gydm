@@ -264,6 +264,10 @@ impl RunOptionsBuilder {
                         ignore_space: true,
                     })
                 };
+                if scene == "notify" {
+                    engine.send(Command::AddLink { url: "https://disk.yandex.ru/d/sound".into(), start: start(true) });
+                    return;
+                }
                 for (url, now) in [
                     ("https://disk.yandex.ru/d/sound", false),
                     ("https://drive.google.com/drive/folders/music", false),

@@ -5,12 +5,11 @@
 //! предпоследней контрольной точки: хвост мог не успеть лечь на диск. В конце сверяем
 //! длину (и контрольную сумму, если сервис её дал) и переименовываем .part в итоговое имя.
 
-use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
@@ -31,8 +30,6 @@ const WRITE_BUF: usize = 1024 * 1024;
 /// Общее для всех файлов движка.
 #[derive(Default)]
 pub struct Shared {
-    /// .part, которые уже трогали в этом запуске: их обрезать не нужно.
-    pub fresh: Mutex<HashSet<PathBuf>>,
     pub limiter: Limiter,
     /// Потоков на один файл; меняется на лету из настроек.
     pub threads: AtomicU32,
@@ -45,14 +42,6 @@ impl Shared {
 
     pub fn set_threads(&self, n: u32) {
         self.threads.store(n.clamp(1, segments::MAX_THREADS), Ordering::Relaxed);
-    }
-
-    fn is_fresh(&self, p: &Path) -> bool {
-        self.fresh.lock().unwrap().contains(p)
-    }
-
-    fn mark_fresh(&self, p: &Path) {
-        self.fresh.lock().unwrap().insert(p.to_path_buf());
     }
 }
 
@@ -68,6 +57,7 @@ pub struct Target {
     /// Файл ещё ни разу не начинали в этой загрузке (для «Заменить»).
     pub first_time: bool,
     pub verify: bool,
+    pub fresh: bool,
     /// Сервер не отдаёт файл частями — только одним потоком.
     pub single_stream: bool,
 }
@@ -158,20 +148,28 @@ where
         fs::create_dir_all(long_path(dir))?;
     }
 
-    if t.conflict == ConflictMode::Replace && t.first_time && !shared.is_fresh(&part) {
-        remove(final_path)?;
+    if t.conflict == ConflictMode::Replace && t.first_time {
         remove(&part)?;
         remove(&map_file)?;
     }
 
-    let part_exists = file_len(&part).is_some();
     if let Some(len) = file_len(final_path) {
-        match (t.conflict, t.size) {
-            (ConflictMode::Skip, _) if !part_exists => return Ok(Outcome::Skipped),
-            (_, None) if !part_exists => return Ok(Outcome::AlreadyThere),
-            (_, Some(size)) if len == size => return Ok(Outcome::AlreadyThere),
-            // недокачанный файл от старых загрузок без .part — продолжаем его
-            (_, Some(size)) if len < size && !part_exists => rename(final_path, &part)?,
+        match t.conflict {
+            ConflictMode::Skip => return Ok(Outcome::Skipped),
+            ConflictMode::Resume if t.size.is_none_or(|size| size == len) => {
+                if !t.verify
+                    || (t.md5.is_none() && t.sha256.is_none())
+                    || check_hash(final_path, t.md5.as_deref(), t.sha256.as_deref()).await?
+                {
+                    return Ok(Outcome::AlreadyThere);
+                }
+            }
+            ConflictMode::Resume
+                if t.size.is_some_and(|size| len < size) && len >= 2 * CHUNK && file_len(&part).is_none() =>
+            {
+                // Старый формат без .part. До успешной проверки сохраняем оригинал.
+                blocking(|| fs::copy(long_path(final_path), long_path(&part)))?;
+            }
             _ => {}
         }
     }
@@ -186,12 +184,13 @@ where
         None => file_len(&part).unwrap_or(0),
     };
     if ranges.is_none() {
-        if t.size.is_none() || t.size.is_some_and(|s| have > s) {
+        // Без карты полноразмерный .part может быть разреженной заготовкой.
+        if t.size.is_none_or(|s| have >= s) {
             remove(&part)?;
             have = 0;
         }
 
-        if have > 0 && !shared.is_fresh(&part) {
+        if have > 0 && !t.fresh {
             let safe = (have / CHUNK).saturating_sub(1) * CHUNK;
             let f = OpenOptions::new().write(true).open(long_path(&part))?;
             f.set_len(safe)?;
@@ -199,7 +198,7 @@ where
             have = safe;
         }
     }
-    shared.mark_fresh(&part);
+
     progress.file.store(have, Ordering::Relaxed);
 
     let need_download = match t.size {
@@ -245,8 +244,17 @@ where
         }
     }
 
-    if file_len(final_path).is_some() {
-        remove(final_path)?;
+    ctx.check_cancel()?;
+    if t.conflict == ConflictMode::Skip {
+        // Создание ссылки атомарно и никогда не заменяет появившийся файл.
+        match fs::hard_link(long_path(&part), long_path(final_path)) {
+            Ok(()) => {
+                remove(&part)?;
+                return Ok(Outcome::Downloaded);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(Outcome::Skipped),
+            Err(e) => return Err(e.into()),
+        }
     }
     rename(&part, final_path)?;
     Ok(Outcome::Downloaded)
@@ -353,7 +361,7 @@ async fn fetch(
             blocking(|| write_all(&mut out, &buf, crossed))?;
             buf.clear();
         }
-        shared.limiter.take(n).await;
+        tokio::select! { _ = shared.limiter.take(n) => {}, _ = ctx.cancel.cancelled() => {} }
         if ctx.cancel.is_cancelled() {
             let _ = blocking(|| write_all(&mut out, &buf, true));
             return Err(Error::Cancelled);

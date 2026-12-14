@@ -49,6 +49,8 @@ pub struct Release {
     pub page: String,
     pub setup_url: Option<String>,
     pub portable_url: Option<String>,
+    pub macos_url: Option<String>,
+    pub digests: std::collections::HashMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +72,7 @@ struct GhRelease {
 struct GhAsset {
     name: String,
     browser_download_url: String,
+    digest: Option<String>,
 }
 
 /// Последний выпуск (без черновиков и пробных).
@@ -101,6 +104,8 @@ pub async fn latest(http: &reqwest::Client, api: &str) -> Result<Release> {
         page: r.html_url,
         setup_url: find("-setup.exe"),
         portable_url: find("-portable.zip"),
+        macos_url: find("-macos-arm64.zip"),
+        digests: r.assets.iter().filter_map(|a| Some((a.browser_download_url.clone(), a.digest.clone()?))).collect(),
         version,
     })
 }
@@ -149,6 +154,7 @@ pub async fn download(
     http: &reqwest::Client,
     url: &str,
     dest: &Path,
+    digest: &str,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<()> {
     if let Some(d) = dest.parent() {
@@ -162,12 +168,15 @@ pub async fn download(
     let total = resp.content_length();
     let tmp = dest.with_extension("download");
     let mut f = std::fs::File::create(&tmp)?;
+    use sha2::Digest;
+    let mut hash = sha2::Sha256::new();
     let mut got = 0u64;
     loop {
         let chunk = tokio::time::timeout(std::time::Duration::from_secs(60), resp.chunk())
             .await
             .map_err(|_| Error::Net("сервер не отвечает".into()))??;
         let Some(c) = chunk else { break };
+        hash.update(&c);
         f.write_all(&c)?;
         got += c.len() as u64;
         progress(got, total);
@@ -176,6 +185,11 @@ pub async fn download(
     drop(f);
     if total.is_some_and(|t| t != got) {
         return Err(Error::Net("загрузка обновления оборвалась".into()));
+    }
+    let actual = hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
+    if !digest.eq_ignore_ascii_case(&format!("sha256:{actual}")) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(Error::Mismatch("Контрольная сумма обновления не совпадает с GitHub.".into()));
     }
     std::fs::rename(&tmp, dest)?;
     Ok(())

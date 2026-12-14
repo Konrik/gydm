@@ -9,6 +9,38 @@ use serde::{Deserialize, Serialize};
 use crate::model::{FileStatus, NodeId, RemoteNode, Tree};
 use crate::names::{clean_name, extension, leading_number, mask_matches, natural_cmp};
 
+/// Снимок созданного файла. Старые очереди без снимка не дают права на удаление.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnedFile {
+    pub path: PathBuf,
+    len: u64,
+    modified: std::time::SystemTime,
+    created: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl OwnedFile {
+    pub fn capture(path: &Path) -> Option<Self> {
+        let m = std::fs::symlink_metadata(crate::names::long_path(path)).ok()?;
+        if !m.is_file() {
+            return None;
+        }
+        Some(Self {
+            path: path.to_owned(),
+            len: m.len(),
+            modified: m.modified().ok()?,
+            created: m.created().ok(),
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(&m),
+        })
+    }
+
+    pub fn unchanged(&self) -> bool {
+        Self::capture(&self.path).as_ref() == Some(self)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub id: NodeId,
@@ -31,6 +63,10 @@ pub struct Node {
     /// Сколько байт уже лежит на диске.
     pub done: u64,
     pub error: Option<String>,
+    #[serde(default)]
+    pub owned: Vec<OwnedFile>,
+    #[serde(skip)]
+    pub fresh: bool,
     pub attempts: u32,
     /// Порядок в очереди: сначала порядок дерева, новые галочки — в конец.
     pub seq: u32,
@@ -382,7 +418,10 @@ impl JobTree {
                 let n = &mut self.nodes[i];
                 if n.is_file() {
                     n.selected = o.selected;
-                    if o.size == n.size {
+                    if o.size == n.size && o.remote == n.remote && o.md5 == n.md5 && o.sha256 == n.sha256 {
+                        n.owned = o.owned.clone();
+                        n.fresh = o.fresh;
+                        n.attempts = o.attempts;
                         n.status = if o.status == FileStatus::Active { FileStatus::Queued } else { o.status };
                         n.done = o.done;
                         n.error = o.error.clone();
@@ -427,6 +466,8 @@ fn push_level(nodes: &mut Vec<Node>, items: &[&RemoteNode], parent: Option<NodeI
             status: if it.skip_reason.is_some() { FileStatus::Skipped } else { FileStatus::Queued },
             done: 0,
             error: None,
+            owned: vec![],
+            fresh: false,
             attempts: 0,
             seq: id,
             skip_reason: it.skip_reason.clone(),

@@ -59,9 +59,9 @@ impl Yandex {
             let items = emb.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
             let n = items.len();
             all.extend(items);
-            offset += PAGE;
-            let total = u64_of(&emb, "total").unwrap_or(0) as usize;
-            if offset >= total || n == 0 {
+            offset += n;
+            let total = u64_of(&emb, "total").map(|v| v as usize);
+            if total.map_or(n < PAGE, |t| offset >= t) || n == 0 {
                 break;
             }
         }

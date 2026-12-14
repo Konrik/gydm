@@ -64,6 +64,7 @@ pub async fn run(mut w: WorkerCtx) -> WorkerResult {
                 .await
             };
         w.target.first_time = false;
+        w.target.fresh = true;
         match r {
             Ok(outcome) => {
                 if w.net_since.lock().unwrap().take().is_some() {

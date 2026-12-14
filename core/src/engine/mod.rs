@@ -20,12 +20,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::Error;
 use crate::fmt;
-use crate::model::{FileStatus, JobId, JobState, LinkKind, NodeId, ProviderId, RemoteFile, Tree};
+use crate::model::{ConflictMode, FileStatus, JobId, JobState, LinkKind, NodeId, ProviderId, RemoteFile, Tree};
 use crate::provider::{AuthSource, Ctx, Provider, detect};
 use crate::settings::Settings;
 use crate::store::Store;
 use crate::system::{SleepGuard, free_space};
-use crate::tree::JobTree;
+use crate::tree::{JobTree, OwnedFile};
 
 pub use api::*;
 use download::{Outcome, Shared, Target, bytes_on_disk, part_path};
@@ -123,6 +123,7 @@ impl EngineBuilder {
             auth: self.auth,
             jobs: Vec::new(),
             deleting: Vec::new(),
+            removing: HashMap::new(),
             shared,
             tx_ev,
             tx_int,
@@ -150,7 +151,8 @@ enum Internal {
     Listed { job: JobId, result: Result<Tree, Error>, refresh: Option<JobState> },
     Status { job: JobId, text: String },
     Log { job: JobId, level: LogLevel, text: String },
-    FileDone { job: JobId, node: NodeId, result: WorkerResult },
+    FileDone { job: JobId, node: NodeId, result: WorkerResult, owned: Vec<OwnedFile> },
+    Unpacking { job: JobId, node: NodeId, owned: Vec<OwnedFile> },
     Deleted { job: JobId },
 }
 
@@ -158,6 +160,7 @@ struct Worker {
     cancel: CancellationToken,
     progress: Arc<AtomicU64>,
     started: Instant,
+    path: PathBuf,
 }
 
 struct Job {
@@ -172,6 +175,7 @@ struct Job {
     net_since: Arc<Mutex<Option<Instant>>>,
     start_after_listing: Option<StartOpts>,
     delete_files: bool,
+    pending_refresh: Option<JobState>,
     /// Время скачивания с долями секунды.
     spent: f64,
 }
@@ -191,6 +195,7 @@ impl Job {
             net_since: Arc::new(Mutex::new(None)),
             start_after_listing: None,
             delete_files: false,
+            pending_refresh: None,
         }
     }
 
@@ -281,6 +286,7 @@ struct Engine {
     jobs: Vec<Job>,
     /// Удалённые загрузки, чьи файлы ещё дописываются: удаляем, когда все остановятся.
     deleting: Vec<Job>,
+    removing: HashMap<JobId, HashSet<PathBuf>>,
     shared: Arc<Shared>,
     tx_ev: UnboundedSender<Event>,
     tx_int: UnboundedSender<Internal>,
@@ -315,16 +321,21 @@ impl Engine {
             j.cancel.cancel();
         }
         let deadline = Instant::now() + Duration::from_secs(5);
-        while self.jobs.iter().any(|j| !j.workers.is_empty()) && Instant::now() < deadline {
+        while (self.jobs.iter().any(|j| !j.workers.is_empty())
+            || !self.deleting.is_empty()
+            || !self.removing.is_empty())
+            && Instant::now() < deadline
+        {
             match tokio::time::timeout(Duration::from_millis(200), rx_int.recv()).await {
-                Ok(Some(Internal::FileDone { job, node, result })) => {
+                Ok(Some(Internal::FileDone { job, node, result, owned })) => {
                     let keep = self.jobs.iter().find(|j| j.meta.id == job).map(|j| j.meta.state);
-                    self.file_done(job, node, result);
+                    self.file_done(job, node, result, owned);
                     // состояние «Качается» сохраняем, чтобы после запуска продолжить
                     if let (Some(state), Some(j)) = (keep, self.jobs.iter_mut().find(|j| j.meta.id == job)) {
                         j.meta.state = state;
                     }
                 }
+                Ok(Some(m @ (Internal::Unpacking { .. } | Internal::Deleted { .. }))) => self.internal(m),
                 Ok(Some(_)) => {}
                 Ok(None) => break,
                 Err(_) => {}
@@ -634,10 +645,16 @@ impl Engine {
                         job.meta.name, tot.dirs, tot.all_files
                     )
                 });
-                if let (Some(s), Some(t)) = (&self.store, &self.jobs[i].tree) {
-                    let _ = s.save_tree(id, t);
+                if let (Some(s), Some(t)) = (&self.store, &self.jobs[i].tree)
+                    && let Err(e) = s.save_snapshot(&self.jobs[i].meta, t)
+                {
+                    let msg = format!("Не удалось сохранить список файлов: {e}. Повторите обновление списка.");
+                    self.jobs[i].meta.state = JobState::Error;
+                    self.jobs[i].meta.error = Some(msg.clone());
+                    self.log(Some(id), LogLevel::Error, msg);
+                    self.emit_job(i);
+                    return;
                 }
-                self.save_meta(&self.jobs[i].meta);
                 self.log(
                     Some(id),
                     LogLevel::Info,
@@ -703,7 +720,12 @@ impl Engine {
                 continue;
             }
             let p = tree.local_path(&root, n.id);
-            let on_disk = bytes_on_disk(&p, n.size);
+            let on_disk = match opts.conflict {
+                ConflictMode::Replace => 0,
+                ConflictMode::Skip if download::file_len(&p).is_some() => n.size.unwrap_or(0),
+                ConflictMode::Resume if download::file_len(&p).is_some_and(|len| Some(len) != n.size) => 0,
+                _ => bytes_on_disk(&p, n.size),
+            };
             let size = n.size.unwrap_or(0);
             if n.size.is_some() && on_disk == size && download::file_len(&p) == Some(size) {
                 have_files += 1;
@@ -810,7 +832,7 @@ impl Engine {
         }
     }
 
-    fn finish_delete(&self, job: Job) {
+    fn finish_delete(&mut self, job: Job) {
         if !job.delete_files {
             return;
         }
@@ -818,30 +840,45 @@ impl Engine {
         let root = job.meta.root_dir(tree.single_file);
         let tx = self.tx_int.clone();
         let id = job.meta.id;
+        let protected: HashSet<_> = self
+            .jobs
+            .iter()
+            .flat_map(|j| {
+                let root = j.root_dir();
+                j.tree.iter().flat_map(move |t| {
+                    let root = root.clone();
+                    t.files().filter(|n| n.selected).map(move |n| t.local_path(&root, n.id))
+                })
+            })
+            .collect();
+        self.removing
+            .insert(id, tree.files().filter(|n| !n.owned.is_empty()).map(|n| tree.local_path(&root, n.id)).collect());
         tokio::task::spawn_blocking(move || {
+            let mut dirs = HashSet::new();
             for n in tree.files() {
-                if !n.selected {
+                let p = tree.local_path(&root, n.id);
+                let part = part_path(&p);
+                if protected.contains(&p) {
                     continue;
                 }
-                let p = tree.local_path(&root, n.id);
-                for _ in 0..5 {
-                    let a = std::fs::remove_file(crate::names::long_path(&p));
-                    let b = std::fs::remove_file(crate::names::long_path(&part_path(&p)));
-                    let _ = std::fs::remove_file(crate::names::long_path(&map_path(&part_path(&p))));
-                    let busy =
-                        |r: &std::io::Result<()>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
-                    if !busy(&a) && !busy(&b) {
-                        break;
+                for f in &n.owned {
+                    if (f.path == p || f.path == part || f.path == map_path(&part))
+                        && f.unchanged()
+                        && std::fs::remove_file(crate::names::long_path(&f.path)).is_ok()
+                    {
+                        for dir in p.ancestors().skip(1).take_while(|d| *d != root) {
+                            dirs.insert(dir.to_owned());
+                        }
+                        if !tree.single_file && job.meta.make_sub {
+                            dirs.insert(root.clone());
+                        }
                     }
-                    std::thread::sleep(Duration::from_millis(300));
                 }
             }
-            // пустые папки снизу вверх
-            for n in tree.nodes.iter().rev().filter(|n| n.is_dir) {
-                let _ = std::fs::remove_dir(crate::names::long_path(&tree.local_path(&root, n.id)));
-            }
-            if !tree.single_file && job.meta.make_sub {
-                let _ = std::fs::remove_dir(crate::names::long_path(&root));
+            let mut dirs: Vec<_> = dirs.into_iter().collect();
+            dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+            for d in dirs {
+                let _ = std::fs::remove_dir(crate::names::long_path(&d));
             }
             let _ = tx.send(Internal::Deleted { job: id });
         });
@@ -946,7 +983,11 @@ impl Engine {
         job.status = Some("Обновляю список с сервера…".into());
         self.emit_job(i);
         let refresh = if self.jobs[i].tree.is_some() { Some(prev) } else { None };
-        self.start_listing(i, refresh);
+        if self.jobs[i].workers.is_empty() {
+            self.start_listing(i, refresh);
+        } else {
+            self.jobs[i].pending_refresh = refresh;
+        }
     }
 
     // ---------------- внутренние сообщения ----------------
@@ -965,13 +1006,28 @@ impl Engine {
                     self.log(Some(job), level, text);
                 }
             }
-            Internal::FileDone { job, node, result } => self.file_done(job, node, result),
-            Internal::Deleted { job } => tracing::info!(job, "файлы удалённой загрузки стёрты"),
+            Internal::FileDone { job, node, result, owned } => self.file_done(job, node, result, owned),
+            Internal::Deleted { job } => {
+                self.removing.remove(&job);
+                self.emit(Event::FilesRemoved(job));
+            }
+            Internal::Unpacking { job, node, owned } => {
+                if let Some(i) = self.idx(job)
+                    && let Some(t) = self.jobs[i].tree.as_mut()
+                    && let Some(n) = t.get_mut(node)
+                {
+                    n.owned = owned;
+                    self.save_nodes(job, self.jobs[i].tree.as_ref().unwrap(), &[node]);
+                }
+            }
         }
     }
 
-    fn file_done(&mut self, id: JobId, node: NodeId, result: WorkerResult) {
+    fn file_done(&mut self, id: JobId, node: NodeId, result: WorkerResult, owned: Vec<OwnedFile>) {
         if let Some(k) = self.deleting.iter().position(|j| j.meta.id == id) {
+            if let Some(n) = self.deleting[k].tree.as_mut().and_then(|t| t.get_mut(node)) {
+                n.owned = owned;
+            }
             self.deleting[k].workers.remove(&node);
             if self.deleting[k].workers.is_empty() {
                 let job = self.deleting.remove(k);
@@ -990,15 +1046,14 @@ impl Engine {
         let Some(n) = tree.get_mut(node) else { return };
         let mut log: Option<(LogLevel, String)> = None;
         let mut pause_reason = None;
-        let mut unpack = None;
+        n.owned = owned;
+        n.fresh = n.owned.iter().any(|f| f.path == part_path(&path));
         match result {
             WorkerResult::Done(o) => {
                 n.status = if o == Outcome::Skipped { FileStatus::Skipped } else { FileStatus::Done };
                 n.done = n.size.unwrap_or_else(|| download::file_len(&path).unwrap_or(0));
                 n.error = None;
-                if o == Outcome::Downloaded && n.unpack {
-                    unpack = Some(path.clone());
-                }
+
                 match o {
                     Outcome::Downloaded => {
                         log = Some((LogLevel::Info, format!("Готово: {rel}  ({})", fmt::size(n.done))))
@@ -1044,26 +1099,12 @@ impl Engine {
         if let Some(r) = pause_reason {
             self.pause(id, Some(r));
         }
-        if let Some(zip) = unpack.filter(|_| self.settings.unpack_zip) {
-            self.log(Some(id), LogLevel::Info, format!("Распаковываю {}…", zip.display()));
-            let tx = self.tx_int.clone();
-            tokio::task::spawn_blocking(move || {
-                let (level, text) = match unzip::unzip(&zip) {
-                    Ok((dir, n)) => {
-                        let _ = std::fs::remove_file(crate::names::long_path(&zip));
-                        (LogLevel::Info, format!("Распаковано: {} — {}", dir.display(), fmt::files(n)))
-                    }
-                    Err(e) => (
-                        LogLevel::Error,
-                        format!("Не распаковался архив {}: {e}. Архив оставлен как есть.", zip.display()),
-                    ),
-                };
-                let _ = tx.send(Internal::Log { job: id, level, text });
-            });
+        if self.jobs[i].workers.is_empty()
+            && let Some(prev) = self.jobs[i].pending_refresh.take()
+        {
+            self.start_listing(i, Some(prev));
         }
-        if let Some(i) = self.idx(id) {
-            self.emit_job(i);
-        }
+        self.emit_job(i);
     }
 
     // ---------------- планировщик ----------------
@@ -1127,9 +1168,17 @@ impl Engine {
             }
             while self.jobs[i].workers.len() < max_files {
                 let Some(next) = self.jobs[i].tree.as_ref().and_then(|t| t.next_queued()) else { break };
+                let job = &self.jobs[i];
+                let path = job.tree.as_ref().unwrap().local_path(&job.root_dir(), next);
+                if self.jobs.iter().chain(&self.deleting).flat_map(|j| j.workers.values()).any(|w| w.path == path)
+                    || self.removing.values().any(|paths| paths.contains(&path))
+                {
+                    break;
+                }
                 self.spawn_worker(i, next);
             }
-            if self.jobs[i].workers.is_empty() {
+            if self.jobs[i].workers.is_empty() && self.jobs[i].tree.as_ref().is_some_and(|t| t.next_queued().is_none())
+            {
                 self.finish_job(i);
             }
         }
@@ -1152,6 +1201,9 @@ impl Engine {
         let rel = tree.rel_display(node);
         let n = tree.get_mut(node).unwrap();
         let first_time = n.attempts == 0;
+        let unpack = self.settings.unpack_zip && n.unpack;
+        let previous = n.owned.clone();
+        let fresh = n.fresh && previous.iter().any(|f| f.path == part_path(&path) && f.unchanged());
         n.attempts += 1;
         n.status = FileStatus::Active;
         n.error = None;
@@ -1163,12 +1215,16 @@ impl Engine {
             sha256: n.sha256.clone(),
             conflict,
             first_time,
+            fresh,
             verify,
             single_stream: false,
         };
         let remote = RemoteFile { name: n.name.clone(), remote: n.remote.clone(), size: n.size };
         let progress = Arc::new(AtomicU64::new(n.done));
-        job.workers.insert(node, Worker { cancel, progress: progress.clone(), started: Instant::now() });
+        job.workers.insert(
+            node,
+            Worker { path: target.path.clone(), cancel, progress: progress.clone(), started: Instant::now() },
+        );
         let tx = self.tx_int.clone();
         let tx_log = self.tx_int.clone();
         let w = WorkerCtx {
@@ -1192,8 +1248,55 @@ impl Engine {
         self.save_nodes(id, tree, &[node]);
         self.emit_files(i, &[node]);
         tokio::spawn(async move {
-            let result = worker::run(w).await;
-            let _ = tx.send(Internal::FileDone { job: id, node, result });
+            let path = w.target.path.clone();
+            let part = w.target.part_path();
+            let partial = [part.clone(), map_path(&part)];
+            let before = partial.each_ref().map(|p| OwnedFile::capture(p));
+            let retry_zip = unpack && previous.iter().any(|f| f.path == path && f.unchanged());
+            let mut result = if retry_zip { WorkerResult::Done(Outcome::Downloaded) } else { worker::run(w).await };
+            let mut owned = Vec::new();
+            if matches!(result, WorkerResult::Done(Outcome::Downloaded)) {
+                if let Some(f) = OwnedFile::capture(&path) {
+                    owned.push(f);
+                }
+                if unpack {
+                    let _ = tx.send(Internal::Status {
+                        job: id, text: format!("Распаковываю {}…", path.display())
+                    });
+                    let _ = tx.send(Internal::Unpacking { job: id, node, owned: owned.clone() });
+                    let zip = path.clone();
+                    match tokio::task::spawn_blocking(move || unzip::unzip(&zip)).await {
+                        Ok(Ok((dir, count))) => {
+                            let _ = tx.send(Internal::Log {
+                                job: id,
+                                level: LogLevel::Info,
+                                text: format!("Распаковано: {} — {}", dir.display(), fmt::files(count)),
+                            });
+                            if owned.first().is_some_and(OwnedFile::unchanged) && download::remove(&path).is_ok() {
+                                owned.clear();
+                            }
+                        }
+                        Ok(Err(e)) => {
+                            result = WorkerResult::Failed(format!(
+                                "Не распаковался архив {}: {e}. Архив сохранён.",
+                                path.display()
+                            ))
+                        }
+                        Err(e) => result = WorkerResult::Failed(format!("Ошибка распаковки: {e}")),
+                    }
+                }
+            } else {
+                for (p, old) in partial.iter().zip(before) {
+                    if let Some(f) = OwnedFile::capture(p)
+                        && (old.is_none()
+                            || previous.contains(&f)
+                            || old.as_ref().is_some_and(|o| previous.contains(o)))
+                    {
+                        owned.push(f);
+                    }
+                }
+            }
+            let _ = tx.send(Internal::FileDone { job: id, node, result, owned });
         });
     }
 

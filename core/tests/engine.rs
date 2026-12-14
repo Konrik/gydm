@@ -629,3 +629,161 @@ async fn spent_time_is_counted() {
     assert!(spent >= 1, "{spent}");
     e.shutdown().await;
 }
+async fn scenario(mode: ConflictMode, extra_part: bool, delete: bool, bad_server: bool) {
+    let s = setup(|srv| {
+        let mut f = file("x", srv, b"abc".to_vec());
+        f.md5 = Some("900150983cd24fb0d6963f7d28e17f72".into());
+        vec![f]
+    })
+    .await;
+    std::fs::create_dir_all(root(&s)).unwrap();
+    let p = root(&s).join("x");
+    std::fs::write(&p, if extra_part { "abcd" } else { "xxx" }).unwrap();
+    if extra_part {
+        std::fs::write(root(&s).join("x.part"), "a").unwrap();
+    }
+    if bad_server {
+        s.server.behave(|b| b.html = true);
+    }
+    let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), mode) });
+    assert_eq!(finished(&mut e, 10).await.0, !bad_server);
+    if delete {
+        e.send(Command::Cancel { job, with_files: true });
+        e.wait_for(5, |ev| matches!(ev,Event::FilesRemoved(id) if *id==job).then_some(())).await;
+    }
+    e.shutdown().await;
+    let expected = if extra_part {
+        "abcd"
+    } else if mode == ConflictMode::Resume {
+        "abc"
+    } else {
+        "xxx"
+    };
+    assert_eq!(std::fs::read_to_string(p).ok().as_deref(), Some(expected));
+}
+#[tokio::test]
+async fn delete_skipped() {
+    scenario(ConflictMode::Skip, false, true, false).await
+}
+#[tokio::test]
+async fn skip_with_part() {
+    scenario(ConflictMode::Skip, true, false, false).await
+}
+#[tokio::test]
+async fn same_size_hash() {
+    scenario(ConflictMode::Resume, false, false, false).await
+}
+#[tokio::test]
+async fn failed_replace() {
+    scenario(ConflictMode::Replace, false, false, true).await
+}
+#[tokio::test]
+async fn invalid_zip() {
+    let s = setup(|srv| {
+        let mut f = file("x.zip", srv, b"abc".to_vec());
+        f.unpack = true;
+        vec![f]
+    })
+    .await;
+    let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    assert!(!finished(&mut e, 10).await.0);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lost_range_map() {
+    let size = (CHUNK * 2) as usize;
+    let s = setup(|srv| vec![file("x", srv, vec![42; size])]).await;
+    std::fs::create_dir_all(root(&s)).unwrap();
+    std::fs::File::create(root(&s).join("x.part")).unwrap().set_len(size as u64).unwrap();
+    let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    assert!(finished(&mut e, 30).await.0);
+    e.shutdown().await;
+    assert!(std::fs::read(root(&s).join("x")).unwrap().iter().all(|&b| b == 42));
+}
+#[tokio::test]
+async fn replace_again() {
+    let s = setup(|srv| vec![file("x", srv, b"abc".to_vec())]).await;
+    let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
+    for bytes in [b"abc", b"xyz"] {
+        s.server.add("x", bytes.to_vec());
+        let (job, _) = open(&mut e).await;
+        e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Replace) });
+        assert!(finished(&mut e, 10).await.0);
+        assert_eq!(std::fs::read(root(&s).join("x")).unwrap(), bytes);
+    }
+    e.shutdown().await;
+}
+
+#[tokio::test]
+async fn delete_after_restart_keeps_modified_and_preexisting_files() {
+    let s = setup(|srv| vec![file("new", srv, vec![1]), file("edited", srv, vec![2]), file("old", srv, vec![3])]).await;
+    let r = root(&s);
+    std::fs::create_dir_all(&r).unwrap();
+    std::fs::write(r.join("old"), [4]).unwrap();
+    let db = s.dir.path().join("queue.db");
+    let start = || TestEngine::start(s.provider.clone(), Some(Store::open(&db).unwrap()), settings(s.dir.path()));
+    let mut e = start();
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    assert!(finished(&mut e, 10).await.0);
+    e.shutdown().await;
+    std::fs::write(r.join("edited"), [5, 6]).unwrap();
+    let mut e = start();
+    e.send(Command::Cancel { job, with_files: true });
+    e.wait_for(5, |ev| matches!(ev,Event::FilesRemoved(id) if *id==job).then_some(())).await;
+    assert!(!r.join("new").exists());
+    assert_eq!(std::fs::read(r.join("edited")).unwrap(), [5, 6]);
+    assert_eq!(std::fs::read(r.join("old")).unwrap(), [4]);
+    e.shutdown().await;
+}
+
+#[tokio::test]
+async fn zip_conflict_keeps_archive_and_retries_without_network() {
+    use std::io::{Cursor, Write};
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("file", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(b"new").unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let s = setup(|srv| {
+        let mut f = file("data.zip", srv, bytes);
+        f.unpack = true;
+        vec![f]
+    })
+    .await;
+    let r = root(&s);
+    std::fs::create_dir_all(r.join("data")).unwrap();
+    std::fs::write(r.join("data/file"), "old").unwrap();
+    let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Replace) });
+    assert_eq!(finished(&mut e, 10).await, (false, 1));
+    assert_eq!(std::fs::read(r.join("data/file")).unwrap(), b"old");
+    assert!(r.join("data.zip").is_file());
+    std::fs::rename(r.join("data"), r.join("backup")).unwrap();
+    e.send(Command::Retry { job, node: None });
+    assert_eq!(finished(&mut e, 10).await, (true, 0));
+    assert_eq!(std::fs::read(r.join("data/file")).unwrap(), b"new");
+    assert_eq!(s.server.requests().len(), 1);
+    e.shutdown().await;
+}
+
+#[tokio::test]
+async fn update_digest_checked_before_publish() {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+    let srv = MockServer::start().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_string("abc")).mount(&srv).await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("update.zip");
+    let http = reqwest::Client::new();
+    let url = srv.uri();
+    let get = |digest| gydm_core::update::download(&http, &url, &dest, digest, |_, _| {});
+    assert!(get("sha256:wrong").await.is_err());
+    assert!(!dest.exists());
+    get("sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), b"abc");
+}

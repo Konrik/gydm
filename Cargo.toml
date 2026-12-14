@@ -3,10 +3,10 @@ resolver = "3"
 members = ["core", "providers", "app"]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.95"
 
 [workspace.dependencies]
 gydm-core = { path = "core" }
