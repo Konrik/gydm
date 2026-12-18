@@ -199,6 +199,15 @@ impl Job {
         }
     }
 
+    /// После обновления списка ждём подтверждения пользователя, даже при автозапуске.
+    /// В очередях до 0.2.4 это сочетание могло сохраниться в базе как «Готово».
+    fn reopen_if_queued(&mut self) {
+        if self.meta.state == JobState::Done && self.tree.as_ref().and_then(JobTree::next_queued).is_some() {
+            self.meta.state = JobState::Paused;
+            self.meta.finished = None;
+        }
+    }
+
     fn single_file(&self) -> bool {
         self.tree.as_ref().is_some_and(|t| t.single_file)
     }
@@ -449,6 +458,7 @@ impl Engine {
                 relist = true;
             }
             let mut job = Job::new(meta, tree);
+            job.reopen_if_queued();
             if let Some(t) = &mut job.tree {
                 let root = job.meta.root_dir(t.single_file);
                 // байты на диске — по факту
@@ -636,6 +646,7 @@ impl Engine {
                     Some(JobState::Reading | JobState::Error) | None => JobState::Picking,
                     Some(s) => s,
                 };
+                job.reopen_if_queued();
                 job.meta.error = None;
                 job.status = Some(if refresh.is_some() {
                     "Список обновлён.".to_string()

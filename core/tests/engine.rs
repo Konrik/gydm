@@ -787,3 +787,75 @@ async fn update_digest_checked_before_publish() {
     get("sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").await.unwrap();
     assert_eq!(std::fs::read(dest).unwrap(), b"abc");
 }
+
+#[tokio::test]
+async fn refresh_completed_folder_waits_for_resume_and_downloads_only_new_files() {
+    let s = setup(|srv| vec![file("old.bin", srv, vec![1])]).await;
+    let mut e = TestEngine::start(s.provider.clone(), None, settings(s.dir.path()));
+    let (job, _) = open(&mut e).await;
+    e.send(Command::Start { job, opts: opts(s.dir.path(), ConflictMode::Resume) });
+    assert_eq!(finished(&mut e, 10).await, (true, 0));
+
+    // При неизменном списке папка остаётся в разделе «Готово».
+    e.send(Command::Refresh { job });
+    let unchanged = after_refresh(&mut e, job).await;
+    assert_eq!(unchanged.state, JobState::Done);
+    assert!(unchanged.finished.is_some());
+
+    // Новый файл сортируется перед старым и меняет его NodeId.
+    s.provider.tree.lock().unwrap().items.push(file("new.bin", &s.server, vec![2]));
+    e.send(Command::Refresh { job });
+    let updated = after_refresh(&mut e, job).await;
+    assert_eq!(updated.state, JobState::Paused);
+    assert!(updated.finished.is_none());
+    assert_eq!((updated.files_done, updated.files), (1, 2));
+    assert_eq!(s.server.requests().len(), 1);
+    e.send(Command::Resume { job });
+    assert_eq!(finished(&mut e, 10).await, (true, 0));
+    assert_eq!(std::fs::read(root(&s).join("new.bin")).unwrap(), [2]);
+    assert_eq!(std::fs::read(root(&s).join("old.bin")).unwrap(), [1]);
+    assert_eq!(s.server.requests(), vec![("old.bin".into(), None), ("new.bin".into(), None)]);
+    e.shutdown().await;
+}
+
+async fn after_refresh(e: &mut TestEngine, job: JobId) -> gydm_core::engine::JobSummary {
+    e.wait_for(10, |ev| matches!(ev, Event::TreeReady {job:id, ..} if *id == job).then_some(())).await;
+    e.wait_for(10, |ev| match ev {
+        Event::Job(s) if s.id == job => Some(s.clone()),
+        _ => None,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn restores_completed_folder_with_queued_files_from_old_version() {
+    let s = setup(|srv| vec![file("new.bin", srv, vec![2])]).await;
+    let db = s.dir.path().join("queue.db");
+    let start = || TestEngine::start(s.provider.clone(), Some(Store::open(&db).unwrap()), settings(s.dir.path()));
+    let mut e = start();
+    let (job, _) = open(&mut e).await;
+    e.shutdown().await;
+    {
+        let store = Store::open(&db).unwrap();
+        let (mut meta, tree) = store.load_jobs().unwrap().pop().unwrap();
+        meta.state = JobState::Done;
+        meta.finished = Some(chrono::Local::now());
+        meta.dest = s.dir.path().to_owned();
+        meta.make_sub = true;
+        store.save_snapshot(&meta, &tree.unwrap()).unwrap();
+    }
+    let mut e = start();
+    let restored = e
+        .wait_for(10, |ev| match ev {
+            Event::Job(s) if s.id == job => Some(s.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(restored.state, JobState::Paused);
+    assert!(restored.finished.is_none());
+    assert!(s.server.requests().is_empty());
+    e.send(Command::Resume { job });
+    assert_eq!(finished(&mut e, 10).await, (true, 0));
+    assert_eq!(std::fs::read(root(&s).join("new.bin")).unwrap(), [2]);
+    e.shutdown().await;
+}

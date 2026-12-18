@@ -1304,6 +1304,7 @@ impl Controller {
         match s.state {
             JobState::Running | JobState::Queued => self.send(Command::Pause { job }),
             JobState::Error => self.send(Command::Retry { job, node: None }),
+            JobState::Paused if self.drafts.contains(&job) => self.apply_selection(),
             JobState::Paused | JobState::Done => self.send(Command::Resume { job }),
             _ => {}
         }
