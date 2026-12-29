@@ -136,10 +136,37 @@ export component IconBtn inherits Rectangle {
     opacity: enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: tip;
+    in property <string> detail;
+    private property <bool> tip-shown;
+    Timer {
+        interval: 450ms;
+        running: ta.has-hover && !root.tip-shown && root.tip != "" && root.enabled;
+        triggered => {
+            root.tip-shown = true;
+            HoverTip.owner = 3;
+            HoverTip.title = root.tip;
+            HoverTip.text = root.detail;
+            HoverTip.warn = "";
+            HoverTip.ax = root.absolute-position.x;
+            HoverTip.ay = root.absolute-position.y;
+            HoverTip.ah = root.height;
+            HoverTip.above = false;
+        }
+    }
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (!self.has-hover) {
+                if (root.tip-shown && HoverTip.owner == 3) { HoverTip.owner = -1; }
+                root.tip-shown = false;
+            }
+        }
+        clicked => {
+            root.tip-shown = true;
+            HoverTip.owner = -1;
+            root.clicked();
+        }
     }
     Icon {
         commands: root.icon;
@@ -334,7 +361,7 @@ export component HelpMark inherits Rectangle {
 export component HoverTipView inherits Rectangle {
     in property <length> win-width;
     in property <length> win-height;
-    property <length> w: 300px;
+    property <length> w: HoverTip.text == "" ? min(300px, title-label.preferred-width + 26px) : 300px;
     visible: HoverTip.owner >= 0;
     width: w;
     height: tl.preferred-height;
@@ -351,14 +378,14 @@ export component HoverTipView inherits Rectangle {
     tl := VerticalLayout {
         padding: 12px;
         spacing: 6px;
-        Text {
+        title-label := Text {
             text: HoverTip.title;
             font-size: Ui.font-s;
             font-weight: 600;
             color: Ui.text;
             wrap: word-wrap;
         }
-        Text {
+        if HoverTip.text != "": Text {
             text: HoverTip.text;
             font-size: Ui.font-s;
             color: Ui.text2;

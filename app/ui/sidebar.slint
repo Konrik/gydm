@@ -1,3 +1,4 @@
+import { DiskButton } from "disk.slint";
 import { Ui, Badge } from "theme.slint";
 import { Icon, Icons, Logos, ProviderBadge, Bar, LinkText, IconBtn, HelpMark } from "widgets.slint";
 import { JobItem, DoneItem, Account } from "types.slint";
@@ -45,7 +46,7 @@ component QueueItem inherits Rectangle {
                 activated => { root.menu("folder"); }
             }
             MenuItem {
-                title: "Скопировать ссылку";
+                title: "Скопировать адрес";
                 activated => { root.menu("copy"); }
             }
             MenuItem {
@@ -207,7 +208,7 @@ component CompactJob inherits Rectangle {
                 activated => { root.menu("folder"); }
             }
             MenuItem {
-                title: "Скопировать ссылку";
+                title: "Скопировать адрес";
                 activated => { root.menu("copy"); }
             }
             MenuItem {
@@ -279,7 +280,7 @@ component CompactDone inherits Rectangle {
                 activated => { root.menu("folder"); }
             }
             MenuItem {
-                title: "Скопировать ссылку";
+                title: "Скопировать адрес";
                 activated => { root.menu("copy"); }
             }
             MenuItem {
@@ -325,6 +326,7 @@ component CompactDone inherits Rectangle {
 }
 
 export component Sidebar inherits Rectangle {
+    in property <bool> disk-active;
     in property <[JobItem]> jobs;
     in property <[DoneItem]> done;
     in property <[Account]> accounts;
@@ -442,6 +444,8 @@ export component Sidebar inherits Rectangle {
             }
         }
 
+        DiskButton { active: root.disk-active; }
+
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
@@ -514,7 +518,7 @@ export component Sidebar inherits Rectangle {
                                     activated => { root.job-menu(d.id, "folder"); }
                                 }
                                 MenuItem {
-                                    title: "Скопировать ссылку";
+                                    title: "Скопировать адрес";
                                     activated => { root.job-menu(d.id, "copy"); }
                                 }
                                 MenuItem {
@@ -601,7 +605,7 @@ export component Sidebar inherits Rectangle {
                     above: true;
                     y: (parent.height - self.height) / 2;
                     title: "Зачем подключать аккаунт";
-                    text: "Без аккаунта всё качается по ссылке. Аккаунт нужен, только если:\n• Google не показывает папку целиком или пишет «слишком много скачиваний» — со входом видно всё дерево и лимит обходится;\n• папка Dropbox — без входа она качается одним ZIP, без выбора файлов и без докачки.\nВход — через браузер, только чтение; пароль программа не видит.";
+                    text: "Публичные ссылки работают без входа.\n\nGoogle Drive и Dropbox можно подключить для просмотра дерева папок и скачивания отдельных файлов. Эти сервисы дают GYDM доступ на чтение.\n\nВ разделе «Мои файлы» можно подключить несколько Яндекс Дисков для чтения и записи. Вход проходит в браузере.";
                     warn: "Это пробная функция (Alpha): работа не гарантируется.";
                 }
             }
@@ -737,6 +741,8 @@ export component Sidebar inherits Rectangle {
                 height: 20px;
             }
         }
+
+        DiskButton { active: root.disk-active; compact: true; }
 
         ScrollView {
             vertical-stretch: 1;

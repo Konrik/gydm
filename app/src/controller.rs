@@ -1,6 +1,10 @@
 //! Окно: держит копию состояния движка, рисует её и превращает нажатия в команды.
 
+mod disk;
+mod input;
 mod updates;
+pub(crate) use disk::wire_disk;
+pub(crate) use input::wire_window;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -27,6 +31,7 @@ pub enum View {
     Empty,
     Job,
     New,
+    Disk,
 }
 
 /// Вопрос, на который ждём ответ.
@@ -35,12 +40,14 @@ enum Ask {
     Delete { job: JobId, with_files: bool },
     Close,
     Disconnect(ProviderId),
+    DisconnectDisk(String),
     ClearDone,
     Info,
 }
 
 /// Сообщения в окно из фоновых задач.
-pub enum UiMsg {
+enum UiMsg {
+    Disk(disk::Message),
     AccountDone(ProviderId, Result<(), String>),
     AccountGone(ProviderId),
     Folder(Option<PathBuf>, bool /* для настроек */),
@@ -86,6 +93,7 @@ pub struct Controller {
     pub settings: Settings,
     rt: tokio::runtime::Handle,
     accounts: Arc<Accounts>,
+    disk: disk::State,
     ui_tx: mpsc::Sender<UiMsg>,
     ui_rx: mpsc::Receiver<UiMsg>,
 
@@ -165,6 +173,7 @@ impl Controller {
             settings,
             rt,
             accounts,
+            disk: disk::State::default(),
             ui_tx,
             ui_rx,
             jobs: HashMap::new(),
@@ -236,6 +245,9 @@ impl Controller {
         while let Ok(m) = self.ui_rx.try_recv() {
             self.on_msg(m);
         }
+        self.flush_dropped_files();
+        self.flush_uploads();
+        self.flush_thumbnails();
         self.maybe_auto_install();
         if self.toast_until.is_some_and(|t| t <= Instant::now()) {
             self.toast_until = None;
@@ -264,7 +276,9 @@ impl Controller {
                 }
                 if self.current == Some(id) {
                     self.current = None;
-                    self.pick_default_view();
+                    if self.view == View::Job {
+                        self.pick_default_view();
+                    }
                 }
                 self.dirty.sidebar = true;
             }
@@ -488,6 +502,7 @@ impl Controller {
 
     fn on_msg(&mut self, m: UiMsg) {
         match m {
+            UiMsg::Disk(m) => self.disk_message(m),
             UiMsg::AccountDone(p, r) => {
                 self.logins.remove(&p);
                 if !self.busy_accounts.remove(&p) {
@@ -548,12 +563,13 @@ impl Controller {
         match self.view {
             View::Job => self.current,
             View::New => self.new_job,
-            View::Empty => None,
+            View::Empty | View::Disk => None,
         }
     }
 
     fn set_view(&mut self, v: View) {
         if self.view != v {
+            self.hover_files(false);
             self.prev_view = self.view;
         }
         self.view = v;
@@ -562,6 +578,7 @@ impl Controller {
             View::Empty => 0,
             View::Job => 1,
             View::New => 2,
+            View::Disk => 3,
         });
         self.search.clear();
         ui.set_search(SharedString::default());
@@ -680,7 +697,7 @@ impl Controller {
         let cur = match self.view {
             View::Job => self.current,
             View::New => self.new_job,
-            View::Empty => None,
+            View::Empty | View::Disk => None,
         };
         ui.set_current_job(cur.map(|c| c as i32).unwrap_or(-1));
     }
@@ -1055,12 +1072,15 @@ impl Controller {
     }
 
     pub fn new_cancel(&mut self) {
+        let back_to_disk = self.prev_view == View::Disk;
         if let Some(id) = self.new_job.take()
             && self.jobs.get(&id).is_some_and(|j| matches!(j.state, JobState::Picking | JobState::Reading))
         {
             self.send(Command::Cancel { job: id, with_files: false });
         }
-        if self.current.is_some_and(|c| self.jobs.contains_key(&c)) {
+        if back_to_disk {
+            self.set_view(View::Disk);
+        } else if self.current.is_some_and(|c| self.jobs.contains_key(&c)) {
             self.set_view(View::Job);
         } else {
             self.current = None;
@@ -1328,7 +1348,7 @@ impl Controller {
             }
             "copy" => {
                 if crate::platform::set_clipboard(&s.url) {
-                    self.toast("Ссылка скопирована.");
+                    self.toast("Адрес скопирован.");
                 }
             }
             "delete" | "delete-files" => {
@@ -1510,6 +1530,7 @@ impl Controller {
                 let _ = self.ui().hide();
                 let _ = slint::quit_event_loop();
             }
+            Ask::DisconnectDisk(uid) => self.disconnect_disk(uid),
             Ask::Disconnect(p) => {
                 let acc = self.accounts.clone();
                 let tx = self.ui_tx.clone();
@@ -1552,6 +1573,11 @@ impl Controller {
 
     /// Выход из меню трея: без вопросов, недокачанное продолжится при следующем запуске.
     pub fn quit(&mut self) {
+        if self.disk.busy() {
+            self.show_window();
+            self.close_requested();
+            return;
+        }
         tracing::info!("выход из трея");
         self.close_now = true;
         self.close_update_window();
@@ -1609,14 +1635,23 @@ impl Controller {
         if self.close_now {
             return true;
         }
-        let busy = self.jobs.values().any(|j| matches!(j.state, JobState::Running | JobState::Reading));
+        let busy = self.busy();
         if !busy {
             return true;
         }
         let ui = self.ui();
         self.ask = Some(Ask::Close);
         ui.set_ask_title("Идёт работа".into());
-        ui.set_ask_text("Остановить и закрыть? Недокачанное продолжится при следующем запуске с того же места.".into());
+        ui.set_ask_text(
+            if self.disk.modifying {
+                "На Яндекс Диске ещё выполняется операция. Если закрыть GYDM сейчас, часть изменений может не завершиться. Закрыть программу?"
+            } else if self.disk.busy() {
+                "Остановить отправки на Яндекс Диск и выйти? Очередь останется на паузе. Незавершённый файл при запуске начнёт загружаться заново."
+            } else {
+                "Остановить и закрыть? Недокачанное продолжится при следующем запуске с того же места."
+            }
+            .into(),
+        );
         ui.set_ask_yes("Закрыть".into());
         ui.set_ask_no("Не закрывать".into());
         ui.set_ask_danger(false);
@@ -1640,8 +1675,10 @@ impl Controller {
             return;
         }
         let Ok(w) = SettingsWindow::new() else { return };
+        wire_window(w.window(), None);
         let weak = Rc::downgrade(this);
         w.set_macos(cfg!(target_os = "macos"));
+        w.set_desktop(c.ui().get_desktop());
         w.set_data(settings_data(&c.settings));
         w.set_data_dir(c.paths.dir.display().to_string().into());
         w.set_font(crate::platform::ui_font().into());

@@ -15,6 +15,13 @@ pub enum Theme {
     Dark,
 }
 
+/// Метаданные для выбора Диска. Секреты хранятся в системной связке ключей.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YandexAccount {
+    pub uid: String,
+    pub login: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -51,6 +58,13 @@ pub struct Settings {
     pub google_client_id: String,
     pub google_client_secret: String,
     pub dropbox_app_key: String,
+    pub yandex_client_id: String,
+    pub yandex_accounts: Vec<YandexAccount>,
+    pub yandex_active: String,
+    /// Вид и последний порядок файлов Яндекс Диска.
+    pub yandex_grid: bool,
+    pub yandex_sort: usize,
+    pub yandex_descending: bool,
     /// Проверять обновления при каждом запуске.
     pub update_check: bool,
     /// Скачивать и ставить обновления без вопросов.
@@ -88,6 +102,12 @@ impl Default for Settings {
             google_client_id: String::new(),
             google_client_secret: String::new(),
             dropbox_app_key: String::new(),
+            yandex_client_id: String::new(),
+            yandex_accounts: Vec::new(),
+            yandex_active: String::new(),
+            yandex_grid: false,
+            yandex_sort: 0,
+            yandex_descending: false,
             update_check: true,
             update_auto: false,
             update_skip: String::new(),
@@ -131,6 +151,11 @@ pub const SIDEBAR_MAX: u32 = 272;
 
 pub fn sidebar_width(w: u32) -> u32 {
     if w < 150 { SIDEBAR_COMPACT } else { w.clamp(SIDEBAR_MIN, SIDEBAR_MAX) }
+}
+
+/// В Windows учитывает перенаправление системной папки, в том числе в OneDrive.
+pub fn desktop_dir() -> Option<PathBuf> {
+    dirs::desktop_dir().filter(|dir| dir.is_absolute())
 }
 
 pub fn default_download_dir() -> PathBuf {
@@ -187,10 +212,22 @@ mod tests {
         assert_eq!(s.files_at_once, 2);
         assert!(s.resume_on_start);
         let mut s2 = s.clone();
+        s2.yandex_accounts = vec![
+            YandexAccount { uid: "42".into(), login: "alice".into() },
+            YandexAccount { uid: "73".into(), login: "bob".into() },
+        ];
+        s2.yandex_active = "73".into();
+        s2.yandex_grid = true;
+        s2.yandex_sort = 3;
+        s2.yandex_descending = true;
         s2.files_at_once = 9;
         s2.conflict = ConflictMode::Skip;
         s2.save(&p).unwrap();
         let s3 = Settings::load(&p);
+        assert_eq!(s3.yandex_accounts, s2.yandex_accounts);
+        assert_eq!(s3.yandex_active, "73");
+        assert!(s3.yandex_grid && s3.yandex_descending);
+        assert_eq!(s3.yandex_sort, 3);
         assert_eq!(s3.files_at_once, 4);
         assert_eq!(s3.conflict, ConflictMode::Skip);
         // неполный файл — остальное по умолчанию
@@ -198,5 +235,6 @@ mod tests {
         let s4 = Settings::load(&p);
         assert_eq!(s4.files_at_once, 3);
         assert!(s4.make_subfolder);
+        assert!(s4.yandex_accounts.is_empty());
     }
 }

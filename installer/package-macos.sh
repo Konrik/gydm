@@ -77,6 +77,8 @@ else
 fi
 
 archive="gydm-$version-macos-arm64.zip"
-(cd "$stage" && zip -q -r "$archive" GYDM.app)
+cp "$repo/docs/yandex-disk.txt" "$stage/Yandex-Disk.txt"
+cp "$repo/app/ui/icon.png" "$stage/GYDM.png"
+(cd "$stage" && zip -q -r "$archive" GYDM.app Yandex-Disk.txt GYDM.png)
 mv "$stage/$archive" "$output/$archive"
 printf '%s\n' "$output/$archive"

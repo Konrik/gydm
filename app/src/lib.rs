@@ -18,7 +18,7 @@ use gydm_core::settings::{Paths, Settings};
 use gydm_core::store::Store;
 use slint::ComponentHandle;
 
-use crate::accounts::{Accounts, Keys};
+use crate::accounts::Accounts;
 use crate::controller::{Controller, ExitAction};
 
 pub struct RunOptions {
@@ -105,7 +105,7 @@ pub fn run(opts: RunOptions) -> Result<(), slint::PlatformError> {
         .build()
         .expect("рантайм tokio");
     let http = gydm_core::http::client(&settings);
-    let accounts = Arc::new(Accounts::new(http.clone(), Keys::from_settings(&settings)));
+    let accounts = Arc::new(Accounts::new(http.clone(), &settings));
 
     let store = match Store::open(&paths.db) {
         Ok(s) => Some(s),
@@ -263,6 +263,8 @@ fn wire(ui: &MainWindow, ctl: &controller::Shared) {
             });
         }};
     }
+    controller::wire_window(ui.window(), Some(ctl));
+    controller::wire_disk(ui, ctl);
     on!(on_new_download, |c| c.new_download());
     on!(on_paste_anywhere, |c| c.paste_anywhere());
     on!(on_select_job, |c, id: i32| c.pick(id as i64));

@@ -69,6 +69,7 @@ export component SettingsWindow inherits Window {
     in property <string> font: "Inter";
     in-out property <bool> dark: false;
     in property <string> version;
+    in property <string> desktop;
     in property <bool> macos: false;
     in property <string> update-status;
     in property <bool> update-busy: false;
@@ -125,6 +126,10 @@ export component SettingsWindow inherits Window {
                                     horizontal-stretch: 1;
                                     text: root.data.download-dir;
                                     edited(t) => { root.data.download-dir = t; }
+                                }
+                                if root.desktop != "": Btn {
+                                    text: "Рабочий стол";
+                                    clicked => { root.data.download-dir = root.desktop; }
                                 }
                                 Btn {
                                     text: "Обзор…";
@@ -318,7 +323,7 @@ export component SettingsWindow inherits Window {
                         Section {
                             title: "Аккаунты";
                             Text {
-                                text: "Аккаунты нужны только для полного дерева папок и обхода лимитов. Если ключи приложения не встроены в сборку, впишите свои из Google Cloud Console и Dropbox App Console.";
+                                text: "Яндекс Диск подключается в разделе «Мои файлы». Для Google Drive и Dropbox здесь можно указать свои ключи из Google Cloud Console и Dropbox App Console.";
                                 font-size: Ui.font-s;
                                 color: Ui.muted;
                                 wrap: word-wrap;

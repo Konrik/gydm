@@ -90,6 +90,8 @@ jobs:
           Copy-Item target/release/gydm.exe dist/gydm-portable/
           Copy-Item installer/portable-readme.txt dist/gydm-portable/data/README.txt
           Copy-Item app/ui/fonts/LICENSE-Inter.txt dist/gydm-portable/
+          Copy-Item docs/yandex-disk.txt dist/gydm-portable/Yandex-Disk.txt
+          Copy-Item app/ui/icon.png dist/gydm-portable/GYDM.png
           Compress-Archive -Path dist/gydm-portable/* -DestinationPath "dist/gydm-$v-portable.zip" -Force
       - name: Установщик (Inno Setup)
         shell: pwsh

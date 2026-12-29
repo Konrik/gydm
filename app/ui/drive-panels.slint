@@ -1,0 +1,258 @@
+import { ListView, ComboBox, TextEdit, LineEdit } from "std-widgets.slint";
+import { DriveUI, UploadRow } from "drive-state.slint";
+import { Ui } from "theme.slint";
+import { Bar, Btn, Card, Icon, IconBtn, Icons } from "widgets.slint";
+
+component Section inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <int> page;
+    private property <bool> active: DriveUI.tab == page;
+    width: body.preferred-width;
+    accessible-role: button;
+    accessible-label: label;
+    body := HorizontalLayout {
+        padding-left: 6px; padding-right: 6px; spacing: 7px;
+        Icon { commands: root.icon; width: 16px; height: 16px; y: (parent.height - self.height) / 2; color: root.active ? Ui.link : Ui.muted; }
+        Text {
+            text: root.label; color: root.active || area.has-hover ? Ui.text : Ui.text2;
+            font-weight: root.active ? 600 : 500; font-size: Ui.font-b; vertical-alignment: center;
+        }
+        if root.page == 1 && DriveUI.uploads.length > 0: Rectangle {
+            height: 20px; y: (parent.height - self.height) / 2; width: count.preferred-width + 12px;
+            background: (DriveUI.errors-count > 0 ? Ui.bad : Ui.accent).with-alpha(0.13); border-radius: 10px;
+            count := Text {
+                text: DriveUI.uploads.length; color: DriveUI.errors-count > 0 ? Ui.bad : Ui.link;
+                font-size: Ui.font-s; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+    }
+    if active: Rectangle { height: 2px; y: parent.height - 2px; background: Ui.accent; }
+    area := TouchArea {
+        mouse-cursor: pointer; enabled: !DriveUI.locked;
+        clicked => { DriveUI.action("tab",root.page); }
+    }
+}
+
+export component DriveTabs inherits Rectangle {
+    height: 36px;
+    Rectangle { height: 1px; y: parent.height - 1px; background: Ui.border; }
+    HorizontalLayout {
+        spacing: 16px;
+        Section { page: 0; label: "Файлы"; icon: Icons.folder; }
+        Section { page: 1; label: "Отправки"; icon: "M12 16V3M6 9l6-6 6 6M4 16v4h16v-4"; }
+        Section { page: 2; label: "Корзина"; icon: Icons.trash; }
+        Rectangle { horizontal-stretch: 1; }
+        if DriveUI.tab == 0: Rectangle {
+            width: 76px; height: 32px; y: 0px; border-radius: 8px;
+            border-width: 1px; border-color: Ui.border; background: Ui.card;
+            for label[i] in ["Список", "Миниатюры"]: Rectangle {
+                x: 3px + i * 36px; y: 3px; width: 34px; height: 26px; border-radius: 6px;
+                property <bool> chosen: DriveUI.grid == (i == 1);
+                background: chosen ? Ui.accent.with-alpha(0.15) : transparent;
+                IconBtn {
+                    width: 34px; height: 26px; bordered: false; tip: label;
+                    icon: i == 0 ? "M4 5h1M9 5h11M4 12h1M9 12h11M4 19h1M9 19h11" : "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
+                    icon-color: parent.chosen ? Ui.link : Ui.muted;
+                    enabled: !DriveUI.locked;
+                    clicked => { DriveUI.action("grid", i); }
+                }
+            }
+        }
+    }
+}
+
+component UploadEntry inherits Rectangle {
+    in property <UploadRow> item;
+    height: max(90px, line.preferred-height);
+    background: transparent;
+    line := HorizontalLayout {
+        spacing: 12px; padding-left: 16px; padding-right: 12px; padding-top: 12px; padding-bottom: 12px;
+        Rectangle {
+            width: 32px; height: 32px; border-radius: 9px;
+            property <color> tint: root.item.done ? Ui.good : root.item.failed ? Ui.bad : root.item.paused ? Ui.muted : Ui.link;
+            background: self.tint.with-alpha(0.1);
+            Icon {
+                commands: root.item.done ? Icons.check : root.item.failed ? Icons.warn : root.item.paused ? Icons.pause : "M12 19V5M6 11l6-6 6 6";
+                width: 18px; height: 18px; color: parent.tint;
+            }
+        }
+        VerticalLayout {
+            spacing: 4px; horizontal-stretch: 1; alignment: center;
+            Text { text: root.item.title; color: Ui.text; font-weight: 600; overflow: elide; }
+            Rectangle {
+                height: 18px;
+                accessible-role: button;
+                accessible-label: "Открыть папку на Диске · " + root.item.destination;
+                HorizontalLayout {
+                    spacing: 5px;
+                    Icon { commands: Icons.folder; width: 14px; height: 14px; y: 2px; color: Ui.link; }
+                    Text {
+                        text: root.item.destination; font-size: Ui.font-s; color: open-folder.has-hover ? Ui.text : Ui.link;
+                        vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                    }
+                }
+                open-folder := TouchArea {
+                    enabled: !DriveUI.locked; mouse-cursor: pointer;
+                    clicked => { DriveUI.manage("destination",root.item.key); }
+                }
+            }
+            if root.item.active || root.item.paused: Bar { pct: root.item.percent; bar-color: root.item.paused ? Ui.paused-bar : Ui.accent; }
+            Text {
+                text: root.item.info; color: root.item.failed ? Ui.bad : root.item.done ? Ui.good : Ui.text2;
+                font-size: Ui.font-m; wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px; alignment: end; width: 120px;
+            IconBtn {
+                icon: "M3 4h18v13H3zM12 17v3M8 20h8";
+                tip: "Показать на компьютере"; detail: "Открыть расположение исходного файла или папки.";
+                enabled: !DriveUI.locked;
+                clicked => { DriveUI.manage("source",root.item.key); }
+            }
+            if root.item.active || root.item.paused: IconBtn {
+                icon: root.item.paused ? Icons.play : Icons.pause;
+                tip: root.item.paused ? "Продолжить отправку" : "Поставить на паузу";
+                clicked => { DriveUI.manage(root.item.paused ? "resume" : "pause",root.item.key); }
+            }
+            if !root.item.active && !root.item.paused && !root.item.done: IconBtn {
+                icon: Icons.retry; tip: "Повторить отправку"; detail: "Файл будет отправлен заново, без перезаписи на Диске.";
+                clicked => { DriveUI.manage("retry",root.item.key); }
+            }
+            IconBtn {
+                icon: Icons.close; tip: root.item.active || root.item.paused ? "Отменить отправку" : "Убрать из списка";
+                detail: "Уже загруженные файлы останутся на Диске.";
+                clicked => { DriveUI.manage(root.item.active || root.item.paused ? "cancel" : "dismiss",root.item.key); }
+            }
+        }
+    }
+    Rectangle { height: 1px; y: parent.height - 1px; background: Ui.row-border; }
+}
+
+export component UploadManager inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 8px; height: 36px;
+        Btn { text: "Добавить файлы"; icon: Icons.plus; primary: true; enabled: DriveUI.ready; clicked => { DriveUI.action("upload",0); } }
+        Btn { text: "Добавить папку"; icon: Icons.folder; enabled: DriveUI.ready; clicked => { DriveUI.action("folder",0); } }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: "Одновременно"; color: Ui.text2; vertical-alignment: center; font-size: Ui.font-m; }
+        ComboBox {
+            width: 76px;
+            model: ["1","2","3","4"]; current-index: DriveUI.slots - 1;
+            selected(value) => { DriveUI.manage("slots", self.current-index + 1); }
+        }
+    }
+    Text {
+        text: "Новые отправки  →  " + DriveUI.accounts[DriveUI.current] + "  ·  " + DriveUI.path;
+        font-size: Ui.font-m; color: Ui.muted; overflow: elide;
+    }
+    Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 1px;
+            HorizontalLayout {
+                height: 47px; padding-left: 16px; padding-right: 10px; spacing: 6px;
+                Text {
+                    text: "Идёт " + DriveUI.running-count + "  ·  В очереди " + (DriveUI.queue-count - DriveUI.running-count) + "  ·  Пауза " + DriveUI.paused-count + (DriveUI.errors-count > 0 ? "  ·  Ошибки " + DriveUI.errors-count : "");
+                    color: Ui.text2; font-size: Ui.font-m; vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                }
+                if DriveUI.queue-count > 0: IconBtn {
+                    icon: Icons.pause; height: 30px; width: 32px; y: 8px; tip: "Приостановить все отправки";
+                    clicked => { DriveUI.manage("pause",0); }
+                }
+                if DriveUI.paused-count > 0: IconBtn {
+                    icon: Icons.play; height: 30px; width: 32px; y: 8px; tip: "Продолжить все отправки";
+                    clicked => { DriveUI.manage("resume",0); }
+                }
+                if DriveUI.errors-count > 0: IconBtn {
+                    icon: Icons.retry; height: 30px; width: 32px; y: 8px; tip: "Повторить отправки с ошибками";
+                    clicked => { DriveUI.manage("retry",0); }
+                }
+                Btn {
+                    text: "Убрать завершённые"; compact: true; y: 8px; enabled: DriveUI.can-clear;
+                    clicked => { DriveUI.manage("clear-done",0); }
+                }
+            }
+            Rectangle { height: 1px; background: Ui.border; }
+            if DriveUI.uploads.length == 0: VerticalLayout {
+                alignment: center; spacing: 10px; vertical-stretch: 1;
+                Icon { width: 38px; height: 38px; x: (parent.width - self.width) / 2; commands: "M12 16V3M6 9l6-6 6 6M4 16v4h16v-4"; color: Ui.link; }
+                Text { text: "Очередь пуста"; font-size: 17px; color: Ui.text; font-weight: 600; horizontal-alignment: center; }
+                Text { text: "Перетащите сюда файлы или папки с компьютера"; color: Ui.muted; horizontal-alignment: center; }
+            }
+            if DriveUI.uploads.length > 0: ListView {
+                vertical-stretch: 1;
+                for job in DriveUI.uploads: UploadEntry { item: job; }
+            }
+        }
+    }
+    Text { text: "Здесь показаны отправки всех аккаунтов. После перезапуска незавершённые задания останутся на паузе."; wrap: word-wrap; color: Ui.muted; font-size: Ui.font-s; }
+}
+
+export component DetailsDialog inherits Rectangle {
+    private property <bool> preview: DriveUI.dialog == "preview";
+    private property <bool> shared: DriveUI.dialog == "shared";
+    private property <bool> revoke: DriveUI.dialog == "unpublish";
+    background: Ui.overlay;
+    TouchArea {}
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { DriveUI.action("cancel",0); return accept; }
+            reject
+        }
+        Card {
+            width: min(root.preview ? 940px : 550px, parent.width - 64px);
+            height: root.preview ? min(720px, parent.height - 64px) : body.preferred-height;
+            drop-shadow-blur: 24px; drop-shadow-color: #0004;
+            body := VerticalLayout {
+                padding: 22px; spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px; height: 32px;
+                    Text {
+                        text: root.preview ? DriveUI.name : root.shared ? "Публичная ссылка" : root.revoke ? "Закрыть доступ по ссылке?" : "Поделиться";
+                        font-weight: 600; font-size: 18px; color: Ui.text; overflow: elide; horizontal-stretch: 1; vertical-alignment: center;
+                    }
+                    IconBtn {
+                        icon: Icons.close; bordered: false; width: 32px; height: 32px; tip: "Закрыть"; enabled: !DriveUI.locked;
+                        clicked => { DriveUI.action("cancel",0); }
+                    }
+                }
+                Text { text: DriveUI.dialog-text; wrap: word-wrap; color: Ui.muted; font-size: Ui.font-m; }
+                if root.preview: Rectangle {
+                    vertical-stretch: 1; background: Ui.bg; border-radius: 8px; clip: true;
+                    if DriveUI.preview-loading: Text { text: "Загружаю предпросмотр…"; color: Ui.muted; horizontal-alignment: center; vertical-alignment: center; }
+                    if DriveUI.picture.width > 0: Image { source: DriveUI.picture; width: parent.width; height: parent.height; image-fit: contain; }
+                    if DriveUI.preview-text != "": TextEdit { width: parent.width; height: parent.height; text: DriveUI.preview-text; read-only: true; wrap: word-wrap; }
+                    if DriveUI.dialog-error != "": Text {
+                        text: DriveUI.dialog-error; color: Ui.text2; width: parent.width - 48px; wrap: word-wrap;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                if !root.preview: Text {
+                    text: root.shared ? "Любой, у кого есть ссылка, может просматривать и скачивать содержимое."
+                        : root.revoke ? "Старая ссылка перестанет работать у всех, кому вы её отправили."
+                        : "Любой, у кого будет ссылка, сможет просматривать и скачивать этот файл или всё содержимое папки.";
+                    color: Ui.text2; wrap: word-wrap;
+                }
+                if root.shared: LineEdit { read-only: true; text: DriveUI.public-link; }
+                if !root.preview && DriveUI.dialog-error != "": Text { text: DriveUI.dialog-error; color: Ui.bad; font-size: Ui.font-m; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: end; spacing: 8px;
+                    if root.preview: Btn { text: "Поделиться"; icon: Icons.link; clicked => { DriveUI.action("preview-share",0); } }
+                    if root.preview: Btn { text: "Скачать"; icon: Icons.download; primary: true; clicked => { DriveUI.action("preview-download",0); } }
+                    if !root.preview && !root.shared: Btn { text: "Отмена"; enabled: !DriveUI.locked; clicked => { DriveUI.action("cancel",0); } }
+                    if !root.preview && !root.shared: Btn {
+                        text: DriveUI.locked ? "Выполняю…" : root.revoke ? "Закрыть доступ" : "Создать и скопировать ссылку";
+                        enabled: !DriveUI.locked; primary: !root.revoke; danger: root.revoke;
+                        clicked => { DriveUI.action("confirm",0); }
+                    }
+                    if root.shared: Btn { text: "Закрыть доступ"; danger: true; clicked => { DriveUI.action("revoke",0); } }
+                    if root.shared: Btn { text: "Скопировать ссылку"; primary: true; icon: Icons.copy; clicked => { DriveUI.action("copy-public",0); } }
+                }
+            }
+        }
+    }
+}

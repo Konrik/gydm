@@ -22,7 +22,8 @@ async-trait.workspace = true
 url.workspace = true
 tracing.workspace = true
 chrono.workspace = true
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "raw-window-handle-06"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg", "renderer-software", "accessibility", "raw-window-handle-06"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
 arboard = { version = "3", default-features = false }

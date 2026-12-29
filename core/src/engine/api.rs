@@ -63,6 +63,11 @@ pub enum Command {
         url: String,
         start: Option<StartOpts>,
     },
+    /// Ресурс из личного кабинета. Не разбираем его как публичную ссылку.
+    AddResource {
+        link: LinkRef,
+        start: StartOpts,
+    },
     /// Начать загрузку, для которой выбраны файлы.
     Start {
         job: JobId,

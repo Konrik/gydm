@@ -21,6 +21,7 @@ export component NewJobView inherits VerticalLayout {
     in property <[string]> extensions;
     in property <string> summary;
     in-out property <string> dest;
+    in property <string> desktop;
     in-out property <bool> make-sub;
     in property <string> sub-name;
     in property <bool> single-file;
@@ -242,6 +243,10 @@ export component NewJobView inherits VerticalLayout {
                     height: 34px;
                     horizontal-stretch: 1;
                     text <=> root.dest;
+                }
+                if root.desktop != "": Btn {
+                    text: "Рабочий стол";
+                    clicked => { root.dest = root.desktop; }
                 }
                 Btn {
                     text: "Обзор…";

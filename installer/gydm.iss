@@ -1,8 +1,8 @@
 ; Установщик gydm (Inno Setup 6). Собирается в CI:
-;   ISCC.exe /DAppVersion=0.2.2 /DSourceDir=<корень репозитория> installer\gydm.iss
+;   ISCC.exe /DAppVersion=0.5.0 /DSourceDir=<корень репозитория> installer\gydm.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.2.2"
+  #define AppVersion "0.5.0"
 #endif
 #ifndef SourceDir
   #define SourceDir ".."
@@ -50,6 +50,8 @@ Name: "desktopicon"; Description: "Значок на рабочем столе";
 [Files]
 Source: "{#SourceDir}\target\release\gydm.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\app\ui\fonts\LICENSE-Inter.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\docs\yandex-disk.txt"; DestDir: "{app}"; DestName: "Yandex-Disk.txt"; Flags: ignoreversion
+Source: "{#SourceDir}\app\ui\icon.png"; DestDir: "{app}"; DestName: "GYDM.png"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\GYDM — загрузчик"; Filename: "{app}\gydm.exe"; AppUserModelID: "GYDM.Downloader"

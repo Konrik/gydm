@@ -1,0 +1,86 @@
+export struct DiskRow {
+    name: string,
+    folder: bool,
+    location: string,
+    size: string,
+    date: string,
+    checked: bool,
+    shared: bool,
+    kind: string,
+    thumbnail: image,
+}
+
+export struct UploadRow {
+    key: int,
+    title: string,
+    destination: string,
+    info: string,
+    percent: float,
+    active: bool,
+    paused: bool,
+    failed: bool,
+    done: bool,
+}
+
+export global DriveUI {
+    in property <int> tab;
+    out property <bool> bin: tab == 2;
+    in property <[UploadRow]> uploads;
+    in property <int> slots;
+    in property <int> paused-count;
+    in property <int> queue-count;
+    in property <int> running-count;
+    in property <int> errors-count;
+    in property <bool> can-clear;
+    in property <string> upload-status;
+    in property <image> picture;
+    in property <string> public-link;
+    in property <string> preview-text;
+    in property <bool> preview-loading;
+    callback manage(string, int);
+
+    in property <[string]> accounts;
+    in-out property <int> current;
+    in property <image> avatar;
+    in property <string> initial;
+    in property <string> space;
+    in property <string> free;
+    in property <float> usage;
+    in property <string> desktop;
+    in property <string> dialog;
+    in property <string> dialog-text;
+    in property <string> dialog-error;
+    in-out property <string> name;
+    in property <string> working;
+    in property <string> clipboard;
+    in property <bool> copying;
+    in property <bool> dragging;
+    in-out property <string> query;
+    in property <bool> searching;
+    in property <string> search-status;
+    in property <int> sort-column;
+    in property <bool> descending;
+    in property <bool> grid;
+    in-out property <int> first-tile;
+    in-out property <int> tile-count;
+    out property <bool> ready: !loading && !locked && error == "";
+    out property <bool> editable: ready && !uploading;
+    callback filter(string);
+    in property <string> path;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <[DiskRow]> rows;
+    in property <int> selected;
+    in-out property <string> client-id;
+    in property <string> redirect;
+    in property <bool> adding;
+    in property <bool> locked;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> uploading;
+    in property <string> transfer;
+    in property <bool> failed;
+    in property <float> percent;
+    callback action(string, int);
+    callback authorize(string);
+}

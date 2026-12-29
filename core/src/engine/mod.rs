@@ -496,6 +496,7 @@ impl Engine {
     fn command(&mut self, c: Command) {
         match c {
             Command::AddLink { url, start } => self.add_link(url, start),
+            Command::AddResource { link, start } => self.add_resource(link, Some(start)),
             Command::Start { job, opts } => self.start(job, opts),
             Command::Pause { job } => self.pause(job, None),
             Command::Resume { job } => self.resume(job),
@@ -556,6 +557,10 @@ impl Engine {
             self.emit(Event::BadLink { url });
             return;
         };
+        self.add_resource(link, start);
+    }
+
+    fn add_resource(&mut self, link: crate::LinkRef, start: Option<StartOpts>) {
         let name = guess_name(&link.url);
         let mut meta = JobMeta {
             id: 0,

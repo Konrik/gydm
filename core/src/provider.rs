@@ -26,6 +26,11 @@ pub trait Provider: Send + Sync {
 #[async_trait]
 pub trait AuthSource: Send + Sync {
     async fn access_token(&self, provider: ProviderId) -> Option<String>;
+
+    /// У задания всегда есть конкретный владелец, даже после смены активного Диска.
+    async fn yandex_token(&self, _uid: &str) -> Option<String> {
+        None
+    }
 }
 
 pub type StatusFn = Arc<dyn Fn(String) + Send + Sync>;

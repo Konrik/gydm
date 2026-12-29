@@ -265,11 +265,18 @@ impl Controller {
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.jobs.values().any(|j| matches!(j.state, JobState::Running | JobState::Reading))
+        self.disk.busy() || self.jobs.values().any(|j| matches!(j.state, JobState::Running | JobState::Reading))
     }
 
     /// Закрыть программу и поставить обновление (сам запуск — после остановки движка).
     pub(super) fn install(&mut self, path: PathBuf, relaunch: bool) {
+        if self.disk.busy() {
+            self.install_on_exit = true;
+            if let Some(w) = &self.update_window {
+                w.set_status("Дождитесь завершения операции на Яндекс Диске, затем установите обновление.".into());
+            }
+            return;
+        }
         let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
         self.on_exit = Some(if is_zip {
             ExitAction::Portable { zip: path, relaunch }

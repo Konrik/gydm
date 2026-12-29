@@ -4,6 +4,8 @@
 //! `_embedded.items`, всего — `_embedded.total`. Прямая ссылка: `…/resources/download`
 //! возвращает `href`; запрашиваем заново перед каждой попыткой.
 
+pub mod disk;
+
 use async_trait::async_trait;
 use gydm_core::provider::{Ctx, Provider};
 use gydm_core::{DirectUrl, Error, LinkKind, LinkRef, ProviderId, RemoteFile, RemoteNode, Result, Tree};
@@ -17,18 +19,19 @@ const PAGE: usize = 200;
 
 pub struct Yandex {
     api: String,
+    account_listings: tokio::sync::Semaphore,
 }
 
 impl Default for Yandex {
     fn default() -> Self {
-        Yandex { api: API.into() }
+        Yandex { api: API.into(), account_listings: tokio::sync::Semaphore::new(3) }
     }
 }
 
 impl Yandex {
     /// Для тестов — свой адрес API.
     pub fn with_api(api: impl Into<String>) -> Self {
-        Yandex { api: api.into() }
+        Yandex { api: api.into(), ..Self::default() }
     }
 
     fn is_host(host: &str) -> bool {
@@ -132,6 +135,15 @@ impl Provider for Yandex {
     }
 
     async fn list(&self, ctx: &Ctx, link: &LinkRef) -> Result<Tree> {
+        if let Some(uid) = link.key.strip_prefix(disk::KEY_PREFIX) {
+            // Выбор всей папки галочками может создать сотни заданий одновременно.
+            let _permit = tokio::select! {
+                _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+                permit = self.account_listings.acquire() => permit.map_err(|_| Error::Cancelled)?,
+            };
+            let disk = disk::Disk::for_account(ctx, uid).await?;
+            return disk.tree(ctx, &link.base).await;
+        }
         ctx.set_status("Открываю ссылку…");
         let root = match self.resource(ctx, &link.key, &link.base, 0).await {
             Ok(r) => r,
@@ -159,6 +171,10 @@ impl Provider for Yandex {
     }
 
     async fn resolve(&self, ctx: &Ctx, link: &LinkRef, file: &RemoteFile) -> Result<DirectUrl> {
+        if let Some(uid) = link.key.strip_prefix(disk::KEY_PREFIX) {
+            let disk = disk::Disk::for_account(ctx, uid).await?;
+            return ctx.guard(disk.download(&file.remote)).await;
+        }
         let mut u = format!("{}/download?public_key={}", self.api, esc(&link.key));
         if !file.remote.is_empty() {
             u.push_str("&path=");

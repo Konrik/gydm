@@ -8,12 +8,14 @@ import { Ui, Badge } from "theme.slint";
 import { Btn, Card, HoverTipView } from "widgets.slint";
 import { JobItem, DoneItem, Row, Stat, LogLine, Account, Service } from "types.slint";
 import { Sidebar, SideTip } from "sidebar.slint";
+import { DiskView, DiskDialog } from "disk.slint";
+import { DriveUI, DiskRow, UploadRow } from "drive-state.slint";
 import { JobView } from "job.slint";
 import { NewJobView, EmptyView } from "newjob.slint";
 import { SettingsWindow, SettingsData } from "settings.slint";
 import { UpdateWindow } from "update.slint";
 
-export { Ui, SettingsWindow, SettingsData, UpdateWindow }
+export { Ui, DriveUI, DiskRow, UploadRow, SettingsWindow, SettingsData, UpdateWindow }
 
 export component MainWindow inherits Window {
     in property <string> window-title: "GYDM — Загрузчик";
@@ -32,7 +34,7 @@ export component MainWindow inherits Window {
     in-out property <length> sidebar-width: 272px;
     in property <[Service]> services;
 
-    // 0 — пусто, 1 — загрузка, 2 — новая загрузка
+    // 0 — пусто, 1 — загрузка, 2 — новая загрузка, 3 — личный Диск
     in property <int> view: 0;
 
     // загрузка
@@ -67,6 +69,7 @@ export component MainWindow inherits Window {
     in property <string> new-reading;
     in property <string> new-error;
     in property <string> new-summary;
+    in property <string> desktop;
     in-out property <string> new-dest;
     in-out property <bool> new-make-sub: true;
     in property <bool> new-single-file;
@@ -145,11 +148,11 @@ export component MainWindow inherits Window {
 
     FocusScope {
         key-pressed(e) => {
-            if (e.modifiers.control && (e.text == "v" || e.text == "V" || e.text == "м" || e.text == "М")) {
+            if (!root.ask-visible && root.view != 3 && e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && !e.modifiers.meta && (e.text == "v" || e.text == "V" || e.text == "м" || e.text == "М")) {
                 root.paste-anywhere();
                 return accept;
             }
-            if (e.modifiers.control && (e.text == "n" || e.text == "т")) {
+            if (DriveUI.dialog == "" && !root.ask-visible && e.modifiers.control && (e.text == "n" || e.text == "т")) {
                 root.new-download();
                 return accept;
             }
@@ -158,6 +161,7 @@ export component MainWindow inherits Window {
 
         HorizontalLayout {
             sidebar := Sidebar {
+                disk-active: root.view == 3;
                 jobs: root.jobs;
                 done: root.done;
                 accounts: root.accounts;
@@ -181,6 +185,7 @@ export component MainWindow inherits Window {
 
             Rectangle {
                 horizontal-stretch: 1;
+                if root.view == 3: DiskView {}
                 if root.view == 0: EmptyView {
                     services: root.services;
                     paste-shortcut: root.paste-shortcut;
@@ -241,6 +246,7 @@ export component MainWindow inherits Window {
                     extensions: root.extensions;
                     summary: root.new-summary;
                     dest <=> root.new-dest;
+                    desktop: root.desktop;
                     make-sub <=> root.new-make-sub;
                     sub-name: root.job-title;
                     single-file: root.new-single-file;
@@ -264,6 +270,8 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    if DriveUI.dialog != "": DiskDialog {}
 
     // всплывающая подсказка
     if root.toast != "": Rectangle {

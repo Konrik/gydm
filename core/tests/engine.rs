@@ -859,3 +859,26 @@ async fn restores_completed_folder_with_queued_files_from_old_version() {
     assert_eq!(std::fs::read(root(&s).join("new.bin")).unwrap(), [2]);
     e.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn private_resource_enters_queue_and_preserves_owner_and_path() {
+    let s = setup(|srv| vec![file("a.bin", srv, data(8192, 7)), file("b.bin", srv, data(1024, 9))]).await;
+    let db = s.dir.path().join("state.db");
+    std::fs::create_dir_all(root(&s)).unwrap();
+    std::fs::write(root(&s).join("b.bin"), b"local").unwrap();
+    let mut e = TestEngine::start(s.provider.clone(), Some(Store::open(&db).unwrap()), settings(s.dir.path()));
+    let link = gydm_core::LinkRef {
+        provider: gydm_core::ProviderId::Yandex,
+        url: "Яндекс Диск · alex · disk:/Съёмка".into(),
+        key: "yandex-account:42".into(),
+        base: "disk:/Съёмка".into(),
+        kind: gydm_core::LinkKind::Folder,
+    };
+    e.send(Command::AddResource { link: link.clone(), start: opts(s.dir.path(), ConflictMode::Skip) });
+    assert_eq!(finished(&mut e, 10).await, (true, 0));
+    e.shutdown().await;
+    let jobs = Store::open(&db).unwrap().load_jobs().unwrap();
+    assert_eq!(jobs[0].0.link, link);
+    assert_eq!(std::fs::read(root(&s).join("a.bin")).unwrap(), data(8192, 7));
+    assert_eq!(std::fs::read(root(&s).join("b.bin")).unwrap(), b"local");
+}

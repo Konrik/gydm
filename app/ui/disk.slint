@@ -1,0 +1,692 @@
+import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { Ui } from "theme.slint";
+import { Icon, Icons, ProviderBadge, Btn, IconBtn, Card, Check, Bar, LinkText } from "widgets.slint";
+
+import { DriveUI, DiskRow } from "drive-state.slint";
+import { DriveTabs, UploadManager, DetailsDialog } from "drive-panels.slint";
+
+export component DiskButton inherits Rectangle {
+    in property <bool> active;
+    in property <bool> compact;
+    height: 38px;
+    border-radius: 9px;
+    background: active ? Ui.selected : area.has-hover ? Ui.hover : transparent;
+    border-color: Ui.border;
+    border-width: active ? 1px : 0px;
+    accessible-role: button;
+    accessible-label: "Мои файлы";
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        ProviderBadge { badge: { code: "yandex" }; size: 20px; y: (parent.height - self.height) / 2; }
+        if !root.compact: Text {
+            text: "Мои файлы";
+            color: root.active ? Ui.link : Ui.text;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if DriveUI.uploading: Rectangle {
+            width: 7px; height: 7px; y: (parent.height - self.height) / 2;
+            border-radius: 4px; background: Ui.good;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { DriveUI.action("show", 0); }
+    }
+}
+
+component ConnectDisk inherits Card {
+    private property <bool> edit-id;
+    init => { root.edit-id = DriveUI.client-id == ""; }
+    VerticalLayout {
+        padding: 22px; spacing: 10px;
+        Text { text: "Подключить Яндекс Диск"; color: Ui.text; font-size: 21px; font-weight: 600; }
+        if DriveUI.locked || !root.edit-id: Text {
+            text: DriveUI.locked ? "Выберите аккаунт в браузере и разрешите доступ к Диску. Файлы появятся здесь автоматически."
+                : "Войдите через браузер. Для всех ваших аккаунтов подходит один ClientID.";
+            wrap: word-wrap; color: Ui.text2;
+        }
+        if !DriveUI.locked && root.edit-id: VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                Text { text: "Разовая настройка для всех аккаунтов"; color: Ui.muted; font-size: Ui.font-m; }
+                LinkText { text: "Открыть Яндекс OAuth  ↗"; font-size: Ui.font-m; clicked => { DriveUI.action("register", 0); } }
+            }
+            Rectangle { height: 1px; background: Ui.border; }
+            Text {
+                text: "1. Создайте приложение «Для авторизации пользователей». Укажите название GYDM, свою почту и платформу «Веб-сервисы».";
+                wrap: word-wrap; color: Ui.text2; font-size: Ui.font-m;
+            }
+            Text {
+                text: "2. Вставьте в Redirect URI этот адрес вместе с последним слешем.";
+                color: Ui.text2; font-size: Ui.font-m; wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit { text: DriveUI.redirect; read-only: true; }
+                Btn { text: "Копировать"; icon: Icons.copy; clicked => { DriveUI.action("copy", 0); } }
+            }
+            Text {
+                text: "3. В «Основных» включите «Доступ к портрету пользователя». В «Дополнительных» по одному выберите три права Диска. Нажмите на код, чтобы скопировать его.";
+                wrap: word-wrap; color: Ui.text2; font-size: Ui.font-m;
+            }
+            HorizontalLayout {
+                spacing: 6px; alignment: start;
+                for scope[i] in ["cloud_api:disk.read", "cloud_api:disk.write", "cloud_api:disk.info"]: Btn {
+                    text: scope; compact: true; icon: Icons.copy;
+                    clicked => { DriveUI.action("scope", i); }
+                }
+            }
+            Text {
+                text: "4. Создайте приложение и вставьте сюда его ClientID. Секрет и пароль не нужны.";
+                color: Ui.text2; font-size: Ui.font-m; wrap: word-wrap;
+            }
+            LineEdit {
+                text <=> DriveUI.client-id;
+                placeholder-text: "ClientID из 32 символов";
+                accepted => { DriveUI.authorize(self.text); }
+            }
+        }
+        if DriveUI.error != "": Text { text: DriveUI.error; color: Ui.bad; font-size: Ui.font-m; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 8px;
+            if !root.edit-id && !DriveUI.locked: LinkText {
+                text: "Изменить ClientID"; vertical-alignment: center;
+                clicked => { root.edit-id = true; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if DriveUI.locked || DriveUI.accounts.length > 0: Btn {
+                text: DriveUI.locked ? "Отменить вход" : "Отмена";
+                clicked => { DriveUI.action(DriveUI.locked ? "cancel-login" : "back", 0); }
+            }
+            if !DriveUI.locked: Btn {
+                text: "Войти через Яндекс"; primary: true; enabled: DriveUI.client-id != "";
+                clicked => { DriveUI.authorize(DriveUI.client-id); }
+            }
+        }
+    }
+}
+
+component StorageMeter inherits Card {
+    height: 62px;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; spacing: 14px;
+        Rectangle {
+            height: 34px; width: 34px; y: 14px; border-radius: 10px;
+            background: Ui.accent.with-alpha(0.11);
+            Icon { commands: "M3 13l3-8h12l3 8v6H3zM3 13h18M7 16h1M11 16h1"; color: Ui.link; width: 21px; height: 21px; }
+        }
+        VerticalLayout {
+            alignment: center; spacing: 8px; horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: DriveUI.space == "" ? (DriveUI.loading ? "Проверяю место на Диске…" : "Нет данных о свободном месте") : "Занято " + DriveUI.space;
+                    color: Ui.text; font-size: Ui.font-m; font-weight: 600;
+                }
+                if DriveUI.space != "": Text {
+                    text: round(DriveUI.usage) + " %"; color: DriveUI.usage >= 90 ? Ui.bad : Ui.muted;
+                    font-size: Ui.font-m; horizontal-alignment: right;
+                }
+            }
+            Bar { height: 6px; pct: DriveUI.usage; bar-color: DriveUI.usage >= 90 ? Ui.bad : Ui.accent; }
+        }
+        if DriveUI.free != "": Rectangle { width: 1px; height: 32px; y: 15px; background: Ui.border; }
+        if DriveUI.free != "": VerticalLayout {
+            alignment: center; spacing: 1px; width: 115px;
+            Text { text: "Свободно"; font-size: Ui.font-s; color: Ui.muted; }
+            Text { text: DriveUI.free; font-size: 17px; font-weight: 600; color: DriveUI.usage >= 90 ? Ui.bad : Ui.text; }
+        }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <DiskRow> item;
+    in property <int> idx;
+    callback more();
+    border-radius: 9px;
+    border-color: item.checked ? Ui.accent : Ui.border;
+    border-width: 1px;
+    clip: true;
+    Rectangle {
+        x: 1px; y: 1px; width: parent.width - 2px; height: 94px;
+        background: Ui.bg; border-top-left-radius: 8px; border-top-right-radius: 8px; clip: true;
+        if root.item.thumbnail.width > 0: Image {
+            source: root.item.thumbnail; width: 100%; height: 100%; image-fit: contain;
+        }
+        if root.item.folder: Icon {
+            commands: Icons.folder; width: 60px; height: 60px; weight: 1.2;
+            color: Ui.folder-stroke; fill-color: Ui.folder-fill;
+        }
+        if !root.item.folder && root.item.thumbnail.width == 0: VerticalLayout {
+            spacing: 5px; alignment: center;
+            Icon {
+                commands: "M5 3h9l5 5v13H5zM14 3v5h5M9 13h6M9 17h4";
+                width: 36px; height: 36px; color: Ui.muted; weight: 1.4;
+                x: (parent.width - self.width) / 2;
+            }
+            Text {
+                text: root.item.kind; font-size: Ui.font-s; font-weight: 600; color: Ui.text2;
+                horizontal-alignment: center; overflow: elide;
+            }
+        }
+    }
+    Rectangle {
+        x: 6px; y: 6px; width: 26px; height: 26px; border-radius: 6px; background: Ui.card.with-alpha(0.94);
+        Check {
+            state: root.item.checked ? 1 : 0; enabled: !DriveUI.locked;
+            toggled(s) => { DriveUI.action("toggle", root.idx); }
+        }
+    }
+    IconBtn {
+        x: parent.width - self.width - 6px; y: 6px; width: 27px; height: 26px;
+        icon: "M4 12h2M11 12h2M18 12h2"; tip: "Действия с файлом или папкой";
+        enabled: !DriveUI.locked; clicked => { root.more(); }
+    }
+    VerticalLayout {
+        y: 95px; height: parent.height - 95px; padding-left: 9px; padding-right: 9px; spacing: 3px; alignment: center;
+        HorizontalLayout {
+            spacing: 5px;
+            if root.item.shared: Icon { commands: Icons.link; width: 14px; height: 14px; color: Ui.link; }
+            Text {
+                text: root.item.name; font-size: Ui.font-m; font-weight: 600; color: Ui.text;
+                horizontal-stretch: 1; overflow: elide;
+            }
+        }
+        Text {
+            text: root.item.location != "" ? root.item.location
+                : (root.item.folder || root.item.size == "" ? root.item.kind : root.item.size)
+                  + (root.item.date != "" ? "  ·  " + root.item.date : "");
+            color: Ui.muted; font-size: Ui.font-s; overflow: elide;
+        }
+    }
+}
+
+component EntryRow inherits Rectangle {
+    in property <DiskRow> item;
+    in property <int> idx;
+    in property <bool> tile;
+    height: tile ? 148px : item.location != "" ? 51px : 42px;
+    border-radius: tile ? 9px : 0px;
+    background: hit.has-hover ? Ui.hover : item.checked ? Ui.accent.with-alpha(0.08) : transparent;
+    menu := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: root.item.folder ? "Открыть папку" : "Открыть расположение";
+                enabled: root.item.folder || root.item.location != "";
+                activated => { DriveUI.action(root.item.folder ? "enter" : "location", root.idx); }
+            }
+            MenuItem { title: "Предпросмотр"; enabled: !root.item.folder; activated => { DriveUI.action("preview", root.idx); } }
+            MenuItem { title: "Поделиться…"; activated => { DriveUI.action("share", root.idx); } }
+            MenuItem { title: "Скачать на компьютер…"; activated => { DriveUI.action("one", root.idx); } }
+            MenuItem { title: "Переименовать…"; enabled: DriveUI.editable; activated => { DriveUI.action("rename", root.idx); } }
+            MenuItem { title: "Переместить…"; enabled: DriveUI.editable; activated => { DriveUI.action("cut", root.idx); } }
+            MenuItem { title: "Копировать…"; enabled: DriveUI.editable; activated => { DriveUI.action("copy-files", root.idx); } }
+            MenuItem { title: "В корзину…"; enabled: DriveUI.editable; activated => { DriveUI.action("trash", root.idx); } }
+        }
+        hit := TouchArea {
+            mouse-cursor: pointer; enabled: !DriveUI.locked;
+            clicked => { DriveUI.action(root.item.folder ? "enter" : "preview", root.idx); }
+        }
+        if root.tile: Tile {
+            item: root.item; idx: root.idx;
+            more => { menu.show({ x: max(0px, root.width - 205px), y: 33px }); }
+        }
+        if !root.tile: HorizontalLayout {
+            padding-left: 16px; padding-right: 10px; spacing: 10px;
+            Check {
+                y: (parent.height - self.height) / 2;
+                state: root.item.checked ? 1 : 0; enabled: !DriveUI.locked;
+                toggled(s) => { DriveUI.action("toggle", root.idx); }
+            }
+            Icon {
+                commands: root.item.folder ? Icons.folder : "M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6";
+                color: root.item.folder ? Ui.folder-stroke : Ui.muted;
+                fill-color: root.item.folder ? Ui.folder-fill : transparent;
+                width: 18px; height: 18px; y: (parent.height - self.height) / 2;
+            }
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1; spacing: 2px;
+                Text { text: root.item.name; color: Ui.text; font-weight: root.item.folder ? 600 : 400; overflow: elide; }
+                if root.item.location != "": Text { text: root.item.location; color: Ui.muted; font-size: Ui.font-s; overflow: elide; }
+            }
+            Text { text: root.item.kind; width: 58px; color: Ui.muted; horizontal-alignment: right; vertical-alignment: center; font-size: Ui.font-s; overflow: elide; }
+            Text { text: root.item.size; width: 82px; color: Ui.muted; horizontal-alignment: right; vertical-alignment: center; font-size: Ui.font-m; }
+            Text { text: root.item.date; width: 96px; color: Ui.muted; horizontal-alignment: right; vertical-alignment: center; font-size: Ui.font-m; }
+            IconBtn {
+                y: (parent.height - self.height) / 2; width: 30px; height: 30px; bordered: false;
+                icon: Icons.link; icon-color: root.item.shared ? Ui.link : Ui.muted;
+                tip: root.item.shared ? "Поделиться · ссылка уже создана" : "Поделиться";
+                enabled: !DriveUI.locked;
+                clicked => { DriveUI.action("share", root.idx); }
+            }
+            IconBtn {
+                y: (parent.height - self.height) / 2; width: 30px; height: 30px; bordered: false;
+                icon: Icons.download; tip: "Скачать на компьютер"; enabled: !DriveUI.locked;
+                clicked => { DriveUI.action("one", root.idx); }
+            }
+            IconBtn {
+                y: (parent.height - self.height) / 2; width: 30px; height: 30px; bordered: false;
+                icon: "M4 12h2M11 12h2M18 12h2"; tip: "Действия с файлом или папкой"; enabled: !DriveUI.locked;
+                clicked => { menu.show({ x: root.width - 215px, y: root.height - 6px }); }
+            }
+        }
+    }
+    if !tile: Rectangle { height: 1px; y: parent.height - 1px; background: Ui.row-border; }
+}
+
+component FileGrid inherits ListView {
+    private property <int> columns: max(1, floor((self.width - 20px) / 160px));
+    private property <length> cell-width: (self.width - 20px) / columns;
+    private property <length> cell-height: 158px;
+    private property <int> first: max(0, floor(-self.content-y / cell-height)) * columns;
+    private property <int> count: (ceil(self.height / cell-height) + 2) * columns;
+    init => { DriveUI.first-tile = first; DriveUI.tile-count = count; }
+    changed first => { DriveUI.first-tile = first; }
+    changed count => { DriveUI.tile-count = count; }
+    for row in ceil(DriveUI.rows.length / root.columns): Rectangle {
+        height: root.cell-height;
+        for col in min(root.columns, DriveUI.rows.length - row * root.columns): EntryRow {
+            tile: true; idx: row * root.columns + col; item: DriveUI.rows[self.idx];
+            x: 10px + col * root.cell-width; y: 8px; width: root.cell-width - 10px;
+        }
+    }
+}
+
+component TrashRow inherits Rectangle {
+    in property <DiskRow> item;
+    in property <int> idx;
+    height: 56px;
+    background: hit.has-hover ? Ui.hover : item.checked ? Ui.accent.with-alpha(0.08) : transparent;
+    hit := TouchArea {
+        mouse-cursor: pointer; enabled: !DriveUI.locked;
+        clicked => { DriveUI.action("toggle",root.idx); }
+    }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 10px; spacing: 10px;
+        Check {
+            y: 20px; state: root.item.checked ? 1 : 0; enabled: !DriveUI.locked;
+            toggled(s) => { DriveUI.action("toggle", root.idx); }
+        }
+        Icon {
+            commands: root.item.folder ? Icons.folder : "M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6";
+            color: root.item.folder ? Ui.folder-stroke : Ui.muted;
+            fill-color: root.item.folder ? Ui.folder-fill : transparent;
+            width: 18px; height: 18px; y: 19px;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center; spacing: 3px;
+            Text { text: root.item.name; color: Ui.text; font-weight: 500; overflow: elide; }
+            Text { text: root.item.location; color: Ui.muted; font-size: Ui.font-s; overflow: elide; }
+        }
+        Text { text: root.item.kind; width: 58px; color: Ui.muted; horizontal-alignment: right; vertical-alignment: center; font-size: Ui.font-s; overflow: elide; }
+        Text { text: root.item.size; width: 82px; color: Ui.muted; horizontal-alignment: right; vertical-alignment: center; font-size: Ui.font-m; }
+        Text { text: root.item.date; width: 96px; color: Ui.muted; horizontal-alignment: right; vertical-alignment: center; font-size: Ui.font-m; }
+        IconBtn {
+            icon: "M9 5l-5 5 5 5M4 10h10a6 6 0 010 12h-4"; tip: "Восстановить"; detail: "Вернуть в исходную папку без перезаписи.";
+            width: 30px; height: 30px; y: 13px; enabled: DriveUI.ready; bordered: false;
+            clicked => { DriveUI.action("restore",root.idx); }
+        }
+        IconBtn {
+            icon: Icons.trash; tip: "Удалить навсегда"; icon-color: Ui.bad;
+            width: 30px; height: 30px; y: 13px; enabled: DriveUI.ready; bordered: false;
+            clicked => { DriveUI.action("purge",root.idx); }
+        }
+    }
+    Rectangle { height: 1px; y: parent.height - 1px; background: Ui.row-border; }
+}
+
+component Column inherits Text {
+    in property <string> title;
+    in property <int> column;
+    text: title + (DriveUI.sort-column != column ? "" : DriveUI.descending ? "  ↓" : "  ↑");
+    color: ta.has-hover || DriveUI.sort-column == column ? Ui.link : Ui.muted; font-size: Ui.font-s;
+    accessible-role: button;
+    accessible-label: "Сортировать · " + title;
+    vertical-alignment: center; horizontal-alignment: column == 0 ? left : right;
+    ta := TouchArea { mouse-cursor: pointer; enabled: DriveUI.ready && !DriveUI.searching; clicked => { DriveUI.action("sort", root.column); } }
+}
+
+component FileTable inherits Card {
+    private property <bool> tiles: !DriveUI.bin && DriveUI.grid;
+    VerticalLayout {
+        padding: 1px;
+        HorizontalLayout {
+            height: 46px; padding-left: 8px; padding-right: 8px; spacing: 5px;
+            if !DriveUI.bin: IconBtn {
+                icon: "M19 12H5M12 5l-7 7 7 7"; bordered: false; tip: "Назад"; detail: "Mouse4 или Alt + ←";
+                width: 30px; height: 30px; y: 8px; enabled: DriveUI.can-back && !DriveUI.locked;
+                clicked => { DriveUI.action("history", 0); }
+            }
+            if !DriveUI.bin: IconBtn {
+                icon: "M5 12h14M12 5l7 7-7 7"; bordered: false; tip: "Вперёд"; detail: "Mouse5 или Alt + →";
+                width: 30px; height: 30px; y: 8px; enabled: DriveUI.can-forward && !DriveUI.locked;
+                clicked => { DriveUI.action("history", 1); }
+            }
+            if !DriveUI.bin: IconBtn {
+                icon: "M12 19V5M5 12l7-7 7 7"; bordered: false; tip: "На уровень выше";
+                width: 30px; height: 30px; y: 8px; enabled: DriveUI.path != "/" && !DriveUI.locked;
+                clicked => { DriveUI.action("up", 0); }
+            }
+            if !DriveUI.bin: LinkText {
+                text: "Яндекс Диск"; font-size: Ui.font-b; font-weight: 600; vertical-alignment: center;
+                clicked => { DriveUI.action("root", 0); }
+            }
+            Text { text: DriveUI.bin ? "Корзина Яндекс Диска" : DriveUI.path; overflow: elide; color: Ui.text; vertical-alignment: center; horizontal-stretch: 1; }
+            Text {
+                text: DriveUI.query != "" ? "Найдено " + DriveUI.rows.length : "Объектов " + DriveUI.rows.length;
+                font-size: Ui.font-s; color: Ui.muted; vertical-alignment: center;
+            }
+            IconBtn {
+                icon: Icons.retry; tip: "Обновить папку"; bordered: false; y: 5px; enabled: !DriveUI.locked;
+                clicked => { DriveUI.action("refresh", 0); }
+            }
+        }
+        Rectangle { height: 1px; background: Ui.border; }
+        HorizontalLayout {
+            height: 34px; padding-left: 16px; padding-right: root.tiles ? 18px : DriveUI.bin ? 90px : 130px; spacing: 10px;
+            Check {
+                y: 9px; enabled: DriveUI.ready && DriveUI.rows.length > 0;
+                state: DriveUI.selected == 0 ? 0 : DriveUI.selected == DriveUI.rows.length ? 1 : 2;
+                toggled(s) => { DriveUI.action("all", 0); }
+            }
+            if root.tiles: Text {
+                text: DriveUI.selected == DriveUI.rows.length && DriveUI.selected > 0 ? "Снять выбор" : "Выбрать всё";
+                color: select-all.has-hover ? Ui.link : Ui.muted; font-size: Ui.font-s; vertical-alignment: center;
+                select-all := TouchArea {
+                    enabled: DriveUI.ready && DriveUI.rows.length > 0; mouse-cursor: pointer;
+                    clicked => { DriveUI.action("all", 0); }
+                }
+            }
+            if root.tiles: Rectangle { horizontal-stretch: 1; }
+            Column { title: root.tiles ? "По названию" : "Название"; column: 0; horizontal-stretch: root.tiles ? 0 : 1; min-width: root.tiles ? 103px : 80px; }
+            Column { title: root.tiles ? "По типу" : "Тип"; column: 3; width: root.tiles ? 74px : 58px; }
+            Column { title: root.tiles ? "По размеру" : "Размер"; column: 1; width: root.tiles ? 100px : 82px; }
+            Column { title: root.tiles ? "По дате" : DriveUI.bin ? "Удалено" : "Изменено"; column: 2; width: root.tiles ? 80px : 96px; }
+        }
+        Rectangle { height: 1px; background: Ui.border; }
+        if DriveUI.rows.length > 0 && DriveUI.bin: ListView {
+            vertical-stretch: 1;
+            for r[i] in DriveUI.rows: TrashRow { item: r; idx: i; }
+        }
+        if DriveUI.rows.length > 0 && root.tiles: FileGrid { vertical-stretch: 1; }
+        if DriveUI.rows.length > 0 && !DriveUI.bin && !root.tiles: ListView {
+            vertical-stretch: 1;
+            for r[i] in DriveUI.rows: EntryRow { item: r; idx: i; }
+        }
+        if DriveUI.rows.length == 0: Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center; padding-left: 24px; padding-right: 24px; spacing: 10px;
+                Text {
+                    wrap: word-wrap; horizontal-alignment: center;
+                    text: DriveUI.loading ? "Читаю папку…" : DriveUI.error != "" ? DriveUI.error
+                        : DriveUI.searching ? "Ищу файлы и папки…" : DriveUI.query != "" ? "Ничего не найдено. Измените запрос."
+                        : DriveUI.bin ? "Корзина пуста"
+                        : "Папка пуста. Перетащите сюда файлы или создайте папку.";
+                    color: DriveUI.error != "" ? Ui.bad : Ui.muted;
+                }
+                if DriveUI.error != "": HorizontalLayout {
+                    alignment: center; spacing: 8px;
+                    Btn { text: "Повторить"; enabled: !DriveUI.locked; clicked => { DriveUI.action("refresh", 0); } }
+                    Btn { text: "Войти через Яндекс"; enabled: !DriveUI.locked; clicked => { DriveUI.action("add", 0); } }
+                }
+            }
+        }
+    }
+}
+
+component Toolbar inherits HorizontalLayout {
+    spacing: 7px; height: 36px;
+    if DriveUI.selected == 0: Btn {
+        text: "Загрузить файлы"; icon: "M12 16V3M6 9l6-6 6 6M4 16v4h16v-4"; primary: true;
+        enabled: DriveUI.ready; clicked => { DriveUI.action("upload", 0); }
+    }
+    if DriveUI.selected == 0: Btn {
+        text: "Загрузить папку"; icon: Icons.folder; enabled: DriveUI.ready;
+        clicked => { DriveUI.action("folder", 0); }
+    }
+    if DriveUI.selected == 0: Btn {
+        text: "Создать папку"; icon: Icons.plus; enabled: DriveUI.editable;
+        clicked => { DriveUI.action("mkdir", 0); }
+    }
+    if DriveUI.selected > 0: Btn {
+        text: "Скачать · " + DriveUI.selected; icon: Icons.download; primary: true;
+        enabled: DriveUI.ready; clicked => { DriveUI.action("download", 0); }
+    }
+    if DriveUI.selected == 1: Btn {
+        text: "Переименовать"; enabled: DriveUI.editable;
+        clicked => { DriveUI.action("rename", -1); }
+    }
+    if DriveUI.selected > 0: Btn {
+        text: "Переместить"; enabled: DriveUI.editable;
+        clicked => { DriveUI.action("cut", -1); }
+    }
+    if DriveUI.selected > 0: Btn {
+        text: "Копировать"; enabled: DriveUI.editable;
+        clicked => { DriveUI.action("copy-files", -1); }
+    }
+    if DriveUI.selected > 0: Btn {
+        text: "В корзину"; danger: true; enabled: DriveUI.editable;
+        clicked => { DriveUI.action("trash", -1); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    if DriveUI.selected > 0: IconBtn {
+        icon: Icons.close; tip: "Снять выделение"; bordered: false;
+        clicked => { DriveUI.action("none", 0); }
+    }
+}
+
+component EditDialog inherits Rectangle {
+    private property <bool> purge: DriveUI.dialog == "purge";
+    private property <bool> restore: DriveUI.dialog == "restore";
+    private property <bool> confirm-only: trash || purge || restore;
+    private property <bool> download: DriveUI.dialog == "download";
+    private property <bool> trash: DriveUI.dialog == "trash";
+    private property <bool> create: DriveUI.dialog == "mkdir";
+    background: Ui.overlay;
+    TouchArea {}
+    FocusScope {
+        init => { if (root.confirm-only) { self.focus(); } }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { DriveUI.action("cancel", 0); return accept; }
+            reject
+        }
+        Card {
+            width: min(root.download ? 540px : 458px, parent.width - 48px); height: lay.preferred-height;
+            drop-shadow-blur: 24px; drop-shadow-color: #0004;
+            lay := VerticalLayout {
+                padding: 22px; spacing: 12px;
+                Text {
+                    text: root.download ? "Куда скачать?" : root.purge ? "Удалить навсегда?" : root.restore ? "Восстановить из корзины?" : root.trash ? "Переместить в корзину?" : root.create ? "Создать папку" : "Переименовать";
+                    font-size: 18px; font-weight: 600; color: Ui.text;
+                }
+                Text { text: DriveUI.dialog-text; color: Ui.text2; wrap: word-wrap; font-size: Ui.font-m; }
+                if !root.confirm-only: LineEdit {
+                    text <=> DriveUI.name; placeholder-text: root.download ? "Путь к папке на компьютере" : root.create ? "Название папки" : "Новое имя";
+                    enabled: !DriveUI.locked;
+                    init => { self.focus(); if (!root.download) { self.select-all(); } }
+                    accepted => { DriveUI.action("confirm", 0); }
+                }
+                if root.download: HorizontalLayout {
+                    alignment: start; spacing: 8px;
+                    if DriveUI.desktop != "": Btn {
+                        text: "Рабочий стол"; compact: true; enabled: !DriveUI.locked;
+                        icon: "M3 4h18v13H3zM12 17v3M8 20h8";
+                        clicked => { DriveUI.name = DriveUI.desktop; }
+                    }
+                    Btn {
+                        text: "Обзор…"; compact: true; icon: Icons.folder; enabled: !DriveUI.locked;
+                        clicked => { DriveUI.action("browse", 0); }
+                    }
+                }
+                if DriveUI.dialog-error != "": Text { text: DriveUI.dialog-error; color: Ui.bad; wrap: word-wrap; font-size: Ui.font-m; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: end;
+                    Btn { text: "Отмена"; enabled: !DriveUI.locked; clicked => { DriveUI.action("cancel", 0); } }
+                    Btn {
+                        text: root.download ? "Скачать" : DriveUI.locked ? DriveUI.working : root.purge ? "Удалить навсегда" : root.restore ? "Восстановить" : root.trash ? "В корзину" : root.create ? "Создать" : "Переименовать";
+                        primary: !root.trash && !root.purge; danger: root.trash || root.purge;
+                        enabled: !DriveUI.locked && (root.confirm-only || DriveUI.name != "");
+                        clicked => { DriveUI.action("confirm", 0); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DiskView inherits Rectangle {
+    VerticalLayout {
+        padding: 20px; spacing: 10px;
+        HorizontalLayout {
+            height: 36px; spacing: 10px;
+            ProviderBadge { badge: { code: "yandex" }; size: 28px; y: 4px; }
+            Text { text: "Мои файлы"; font-size: 24px; font-weight: 600; color: Ui.text; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if !DriveUI.adding: Rectangle {
+                width: 34px; height: 34px; y: 1px; border-radius: 17px; clip: true;
+                background: Ui.accent.with-alpha(0.15);
+                if DriveUI.avatar.width == 0: Text {
+                    text: DriveUI.initial; horizontal-alignment: center; vertical-alignment: center;
+                    color: Ui.link; font-size: 16px; font-weight: 600;
+                }
+                if DriveUI.avatar.width > 0: Image { source: DriveUI.avatar; width: 34px; height: 34px; image-fit: cover; }
+                accessible-role: button;
+                accessible-label: "Настроить вход в Яндекс Диск";
+                TouchArea {
+                    mouse-cursor: pointer; enabled: !DriveUI.locked;
+                    clicked => { DriveUI.action("profile", 0); }
+                }
+            }
+            if !DriveUI.adding: ComboBox {
+                width: min(225px, root.width * 0.29);
+                model: DriveUI.accounts; current-index <=> DriveUI.current;
+                enabled: !DriveUI.locked;
+                selected(v) => { DriveUI.action("switch", self.current-index); }
+            }
+            if !DriveUI.adding: Btn {
+                text: "Аккаунт"; icon: Icons.plus; enabled: !DriveUI.locked;
+                clicked => { DriveUI.action("add", 0); }
+            }
+            if !DriveUI.adding: IconBtn {
+                icon: "M10 4H4v16h6M9 12h12M16 7l5 5-5 5";
+                tip: "Отключить " + DriveUI.accounts[DriveUI.current] + " от GYDM";
+                detail: "Файлы останутся на Яндекс Диске. Чтобы вернуть доступ, войдите снова.";
+                enabled: !DriveUI.locked; clicked => { DriveUI.action("disconnect", 0); }
+            }
+        }
+        if DriveUI.adding: Rectangle {
+            vertical-stretch: 1;
+            ConnectDisk {
+                width: min(610px, parent.width); height: self.preferred-height;
+                y: max(0px, (parent.height - self.height) / 3);
+            }
+        }
+        if !DriveUI.adding: DriveTabs {}
+        if !DriveUI.adding && DriveUI.tab == 1: UploadManager {}
+        if !DriveUI.adding && DriveUI.tab != 1: VerticalLayout {
+            spacing: 10px;
+            StorageMeter {}
+            if !DriveUI.bin: Toolbar {}
+            if DriveUI.bin && DriveUI.selected > 0: HorizontalLayout {
+                spacing: 8px; height: 36px;
+                Btn { text: "Восстановить · " + DriveUI.selected; primary: true; enabled: DriveUI.ready; clicked => { DriveUI.action("restore",-1); } }
+                Btn { text: "Удалить навсегда"; danger: true; icon: Icons.trash; enabled: DriveUI.ready; clicked => { DriveUI.action("purge",-1); } }
+                Rectangle { horizontal-stretch: 1; }
+                IconBtn { icon: Icons.close; tip: "Снять выделение"; clicked => { DriveUI.action("none",0); } }
+            }
+            HorizontalLayout {
+                height: 34px; spacing: 8px;
+                LineEdit {
+                    text <=> DriveUI.query;
+                    placeholder-text: DriveUI.bin ? "Поиск в корзине" : "Поиск файлов и папок в этой папке";
+                    enabled: DriveUI.ready;
+                    edited(t) => { DriveUI.filter(t); }
+                    accepted => { DriveUI.action("deep", 0); }
+                }
+                if DriveUI.query != "": LinkText {
+                    text: "Сбросить"; vertical-alignment: center;
+                    clicked => { DriveUI.action("clear", 0); }
+                }
+                if !DriveUI.bin: Btn {
+                    text: DriveUI.searching ? "Остановить" : "Искать и в подпапках";
+                    icon: DriveUI.searching ? Icons.close : Icons.search;
+                    enabled: DriveUI.ready && DriveUI.query != "";
+                    clicked => { DriveUI.action(DriveUI.searching ? "stop-search" : "deep", 0); }
+                }
+            }
+            if DriveUI.search-status != "": Text { text: DriveUI.search-status; color: Ui.muted; font-size: Ui.font-s; wrap: word-wrap; }
+            if !DriveUI.bin && DriveUI.clipboard != "": Rectangle {
+                height: 48px; border-radius: 9px; background: Ui.accent.with-alpha(0.10);
+                HorizontalLayout {
+                    padding-left: 12px; padding-right: 6px; spacing: 8px;
+                    Text {
+                        text: DriveUI.working != "" ? DriveUI.working : "Откройте папку для " + (DriveUI.copying ? "копирования " : "переноса ") + DriveUI.clipboard;
+                        color: Ui.text; vertical-alignment: center; font-size: Ui.font-m; overflow: elide; horizontal-stretch: 1;
+                    }
+                    Btn {
+                        text: DriveUI.copying ? "Копировать сюда" : "Переместить сюда"; compact: true;
+                        primary: true; y: 9px; enabled: DriveUI.editable;
+                        clicked => { DriveUI.action("paste-files", 0); }
+                    }
+                    Btn {
+                        text: "Отмена"; compact: true; y: 9px; enabled: !DriveUI.locked;
+                        clicked => { DriveUI.action("cancel-clipboard", 0); }
+                    }
+                }
+            }
+            FileTable { vertical-stretch: 1; }
+            if DriveUI.upload-status != "": VerticalLayout {
+                spacing: 5px;
+                HorizontalLayout {
+                    spacing: 8px; height: 30px;
+                    Text { text: DriveUI.upload-status; color: Ui.text2; vertical-alignment: center; font-size: Ui.font-m; overflow: elide; horizontal-stretch: 1; }
+                    Btn { text: "Отправки · " + DriveUI.queue-count; compact: true; clicked => { DriveUI.action("tab",1); } }
+                }
+                Bar { pct: DriveUI.percent; }
+            }
+            if DriveUI.transfer == "" && DriveUI.upload-status == "": Text {
+                text: DriveUI.bin ? "Выберите файлы или папки для восстановления или удаления навсегда."
+                    : DriveUI.grid ? "Нажмите на плитку, чтобы открыть файл или папку. Скачать и поделиться можно через «…»."
+                    : "Перетащите файлы сюда. Нажмите на имя для просмотра или на значок ссылки, чтобы поделиться.";
+                color: Ui.muted; font-size: Ui.font-s; wrap: word-wrap;
+            }
+            if DriveUI.transfer != "": VerticalLayout {
+                spacing: 5px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: DriveUI.transfer; color: DriveUI.failed ? Ui.bad : Ui.text2;
+                        font-size: Ui.font-m; wrap: word-wrap; vertical-alignment: center;
+                    }
+                    Btn {
+                        text: "Закрыть"; compact: true;
+                        clicked => { DriveUI.action("stop", 0); }
+                    }
+                }
+
+            }
+        }
+    }
+    if DriveUI.dragging: Rectangle {
+        background: Ui.overlay;
+        Card {
+            width: min(parent.width - 48px, 465px); height: panel.preferred-height;
+            border-width: 2px; border-color: Ui.accent;
+            panel := VerticalLayout {
+                alignment: center; padding: 26px; spacing: 10px;
+                Icon { commands: "M12 16V3M6 9l6-6 6 6M4 16v4h16v-4"; color: Ui.link; width: 35px; height: 35px; x: (parent.width - self.width) / 2; }
+                Text { text: "Отпустите для загрузки на Диск"; font-size: 18px; font-weight: 600; color: Ui.text; horizontal-alignment: center; }
+                Text { text: DriveUI.accounts[DriveUI.current] + "  ·  " + DriveUI.path; color: Ui.muted; wrap: word-wrap; horizontal-alignment: center; }
+            }
+        }
+    }
+}
+
+export component DiskDialog inherits Rectangle {
+    private property <bool> details: DriveUI.dialog == "preview" || DriveUI.dialog == "publish" || DriveUI.dialog == "shared" || DriveUI.dialog == "unpublish";
+    if details: DetailsDialog {}
+    if !details: EditDialog {}
+}
