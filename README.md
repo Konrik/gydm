@@ -46,8 +46,8 @@
 3. Выберите папку и нажмите «Скачать».
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" alt="Очередь скачиваний GYDM со скоростью, оставшимся временем и прогрессом каждого файла">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/downloads-0.5.0-dark.png">
+  <img src="docs/downloads-0.5.0-light.png" alt="Очередь скачиваний GYDM 0.5.0 со скоростью, оставшимся временем и прогрессом каждого файла">
 </picture>
 
 Чтобы скачать новые файлы из уже загруженной папки, откройте её и выберите **«…» → «Обновить список с сервера»**. Если найдутся новые файлы, проверьте галочки и нажмите **«Продолжить»**. Без изменений папка останется в разделе «Готово».
