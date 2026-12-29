@@ -17,8 +17,8 @@
 Программа для Windows и macOS, написана на Rust, интерфейс на Slint.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" alt="Окно GYDM: очередь ссылок слева, справа — файлы загрузки с прогрессом">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/my-files-dark.png">
+  <img src="docs/my-files-light.png" alt="«Мои файлы» в GYDM с миниатюрами изображений, поиском и индикатором свободного места на Яндекс Диске">
 </picture>
 
 ## Скачать
@@ -44,6 +44,11 @@
 2. Появится список файлов с размерами. Отметьте нужные галочками — по одному, по маске (`*.mov`), по типу,
    чётные / нечётные папки.
 3. Выберите папку и нажмите «Скачать».
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot-light.png" alt="Очередь скачиваний GYDM со скоростью, оставшимся временем и прогрессом каждого файла">
+</picture>
 
 Чтобы скачать новые файлы из уже загруженной папки, откройте её и выберите **«…» → «Обновить список с сервера»**. Если найдутся новые файлы, проверьте галочки и нажмите **«Продолжить»**. Без изменений папка останется в разделе «Готово».
 
